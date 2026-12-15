@@ -7,4 +7,4 @@ Pour changer de clé : publier une version qui contient l'ancienne ET la nouvell
 REPO = "maldoq/lympha-xdr-orgona"
 API_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases"
-PUBLIC_KEYS: tuple[str, ...] = ()
+PUBLIC_KEYS: tuple[str, ...] = ("y802/QoHWp5+OUeW2DB6jKVvuKJDF2L0t3bZ43n41ns=",)

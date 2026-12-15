@@ -122,6 +122,28 @@ class GaugeCard(StatCard):
         self.set(value, hint, tone)
 
 
+class AlertBar(QFrame):
+    """Bandeau rouge d'alerte : texte à gauche, boutons à droite."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("alert")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(16, 10, 12, 10)
+        row.setSpacing(10)
+        self.text = label("", wrap=True)
+        self.text.setTextFormat(Qt.TextFormat.PlainText)
+        row.addWidget(self.text, 1)
+        self.actions = QHBoxLayout()
+        self.actions.setSpacing(8)
+        row.addLayout(self.actions)
+
+    def set(self, text: str, tone: str = "danger") -> None:
+        self.text.setText(text)
+        set_prop(self, "tone", tone)
+        set_prop(self.text, "tone", tone)
+
+
 class Page(QWidget):
     """Page standard : titre + sous-titre à gauche, actions à droite, puis contenu."""
 
@@ -173,7 +195,11 @@ class SegmentedControl(QFrame):
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
     def set_label(self, index: int, text: str) -> None:
-        self.buttons[index].setText(text)
+        btn = self.buttons[index]
+        btn.setText(text)
+        font = QFont(btn.font())
+        font.setBold(True)  # l'onglet choisi est en gras : on réserve sa largeur maximale
+        btn.setMinimumWidth(QFontMetrics(font).horizontalAdvance(text) + 36)
 
     def current(self) -> int:
         return self.group.checkedId()
@@ -214,6 +240,14 @@ class EmptyOr(QStackedWidget):
 
     def show_content(self, visible: bool) -> None:
         self.setCurrentIndex(1 if visible else 0)
+
+
+class TextDelegate(QStyledItemDelegate):
+    """Coupe le texte à la fin (le tableau coupe au milieu, ce qui convient aux chemins mais pas aux phrases)."""
+
+    def initStyleOption(self, option, index) -> None:
+        super().initStyleOption(option, index)
+        option.textElideMode = Qt.TextElideMode.ElideRight
 
 
 class BarDelegate(QStyledItemDelegate):
@@ -273,7 +307,7 @@ class Toast(QFrame):
 
 class ConfirmDialog(QDialog):
     def __init__(self, parent, title: str, message: str, details: list[str] | None,
-                 confirm_text: str, danger: bool, option: str | None = None):
+                 confirm_text: str, danger: bool, option: str | None = None, cancel_text: str = "Annuler"):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setModal(True)
@@ -282,12 +316,15 @@ class ConfirmDialog(QDialog):
         layout.setContentsMargins(24, 22, 24, 20)
         layout.setSpacing(10)
         layout.addWidget(label(title, "section"))
-        layout.addWidget(label(message, "muted", wrap=True))
+        body = label(message, "muted", wrap=True)
+        body.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(body)
         if details:
             box = Card(margins=(14, 10, 14, 10), spacing=3)
             shown = details[:10]
             for line in shown:
-                item = label(line)
+                item = label(line, wrap=True)
+                item.setTextFormat(Qt.TextFormat.PlainText)  # noms de fichiers : jamais interprétés comme du HTML
                 item.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 box.layout_.addWidget(item)
             if len(details) > len(shown):
@@ -300,7 +337,7 @@ class ConfirmDialog(QDialog):
         layout.addSpacing(6)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        cancel = button("Annuler")
+        cancel = button(cancel_text)
         ok = button(confirm_text, "danger" if danger else "primary")
         cancel.clicked.connect(self.reject)
         ok.clicked.connect(self.accept)
@@ -312,8 +349,9 @@ class ConfirmDialog(QDialog):
 
 
 def confirm(parent, title: str, message: str, details: list[str] | None = None,
-            confirm_text: str = "Confirmer", danger: bool = False) -> bool:
-    return ConfirmDialog(parent, title, message, details, confirm_text, danger).exec() == QDialog.DialogCode.Accepted
+            confirm_text: str = "Confirmer", danger: bool = False, cancel_text: str = "Annuler") -> bool:
+    return ConfirmDialog(parent, title, message, details, confirm_text, danger,
+                         cancel_text=cancel_text).exec() == QDialog.DialogCode.Accepted
 
 
 def confirm_with_option(parent, title: str, message: str, details: list[str] | None, confirm_text: str,
@@ -460,7 +498,9 @@ def notice(parent, title: str, message: str) -> None:
     layout = QVBoxLayout(dlg)
     layout.setContentsMargins(24, 22, 24, 20)
     layout.addWidget(label(title, "section"))
-    layout.addWidget(label(message, "muted", wrap=True))
+    body = label(message, "muted", wrap=True)
+    body.setTextFormat(Qt.TextFormat.PlainText)
+    layout.addWidget(body)
     row = QHBoxLayout()
     row.addStretch(1)
     ok = button("OK", "primary")

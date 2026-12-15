@@ -10,11 +10,14 @@ import ctypes
 import os
 from ctypes import wintypes
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import psutil
 
+from .process_info import ProcessInfo, describe
 from .report import Action, Kind
-from .utils import Callback, noop
+from .threats import RISK_DANGER, RISK_NONE, path_risks
+from .utils import Callback, is_admin, noop
 
 
 @dataclass
@@ -28,6 +31,9 @@ class ProcessGroup:
     exe: str = ""
     killable: bool = False
     reason: str = ""        # pourquoi il n'est pas fermable
+    risk: int = RISK_NONE
+    risks: list[str] = field(default_factory=list)
+    info: ProcessInfo | None = None
 
 
 @dataclass
@@ -61,22 +67,45 @@ def _pids_with_visible_windows() -> set[int]:
     return pids
 
 
+@lru_cache(maxsize=1)
+def _own_pids() -> frozenset[int]:
+    """Lympha lui-même. L'exe tourne en deux processus : le lanceur (parent) et l'application."""
+    me = psutil.Process(os.getpid())
+    pids = {me.pid}
+    try:
+        parent = me.parent()
+        if parent and parent.exe() == me.exe():
+            pids.add(parent.pid)
+    except psutil.Error:
+        pass
+    return frozenset(pids)
+
+
 def process_groups(protected: list[str] | tuple[str, ...] = ()) -> list[ProcessGroup]:
-    """Processus regroupés par nom d'exécutable (ex. les 25 « chrome.exe » = 1 ligne)."""
+    """Processus regroupés par nom d'exécutable (ex. les 25 « chrome.exe » = 1 ligne).
+
+    Un programme suspect a toujours sa propre ligne : un faux « svchost.exe » ne se cache pas parmi les vrais.
+    """
     protected_set = {p.lower() for p in protected}
     me = psutil.Process(os.getpid())
-    own = {me.pid} | {c.pid for c in me.children(recursive=True)}
+    own = _own_pids()
+    children = {c.pid for c in me.children(recursive=True)}
     current_user = me.username()
     windowed = _pids_with_visible_windows()
 
-    groups: dict[str, ProcessGroup] = {}
+    groups: dict[tuple[str, str], ProcessGroup] = {}
     for proc in psutil.process_iter(["pid", "name", "exe", "username", "memory_info"], ad_value=None):
         info = proc.info
         pid = info["pid"]
         if pid in own or pid == 0:
             continue
         name = info["name"] or f"pid {pid}"
-        group = groups.setdefault(name.lower(), ProcessGroup(name=name))
+        exe = info["exe"] or ""
+        risk, risks = _path_risks(exe)
+        if pid in children and risk < RISK_DANGER:
+            continue
+        key = (name.lower(), exe.lower() if risk else "")
+        group = groups.setdefault(key, ProcessGroup(name=name, risk=risk, risks=risks))
         group.pids.append(pid)
         mem = info["memory_info"]
         if mem is not None:
@@ -87,14 +116,37 @@ def process_groups(protected: list[str] | tuple[str, ...] = ()) -> list[ProcessG
         if not group.exe and info["exe"]:
             group.exe = info["exe"]
 
-    for key, group in groups.items():
-        if key in protected_set:
+    admin = is_admin()
+    for (name, _path), group in groups.items():
+        group.info = describe(group.name, group.exe, group.risk)
+        if group.risk >= RISK_DANGER:  # imiter un nom protégé ne protège pas
+            group.killable = admin or group.users == {current_user}
+            group.reason = "" if group.killable else "appartient au système : relance Lympha en administrateur"
+        elif name in protected_set:
             group.reason = "protégé (liste [memory].protected)"
         elif group.users != {current_user}:
             group.reason = "appartient au système ou à un autre utilisateur"
         else:
             group.killable = True
     return sorted(groups.values(), key=lambda g: g.private, reverse=True)
+
+
+@lru_cache(maxsize=4096)
+def _path_risks(exe: str) -> tuple[int, list[str]]:
+    return path_risks(exe)
+
+
+def running_threats() -> list[ProcessGroup]:
+    """Version légère de process_groups : seulement les programmes suspects en cours d'exécution."""
+    own = _own_pids()
+    found: dict[str, ProcessGroup] = {}
+    for proc in psutil.process_iter(["pid", "name", "exe"], ad_value=None):
+        exe = proc.info["exe"] or ""
+        risk, risks = _path_risks(exe)
+        if risk >= RISK_DANGER and proc.info["pid"] not in own:
+            group = found.setdefault(exe.lower(), ProcessGroup(proc.info["name"] or exe, exe=exe, risk=risk, risks=risks))
+            group.pids.append(proc.info["pid"])
+    return list(found.values())
 
 
 # ----------------------------------------------------------------------
@@ -125,6 +177,6 @@ def scan(protected: list[str] | tuple[str, ...] = (), progress: Callback = noop,
 def plan_kill(groups: list[ProcessGroup]) -> list[Action]:
     return [
         Action(Kind.KILL, g.name, size=g.private, group="Processus",
-               extra={"pids": list(g.pids), "name": g.name})
+               extra={"pids": list(g.pids), "name": g.name, "exe": g.exe if g.risk >= RISK_DANGER else ""})
         for g in groups if g.killable
     ]

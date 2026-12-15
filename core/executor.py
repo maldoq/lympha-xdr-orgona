@@ -73,6 +73,8 @@ def _kill(action: Action, _journal: list) -> None:
             proc = psutil.Process(pid)
             if proc.name().lower() != expected:  # PID réutilisé par un autre programme entre-temps
                 continue
+            if action.extra.get("exe") and proc.exe().lower() != action.extra["exe"].lower():
+                continue  # programme suspect : ne jamais fermer un vrai programme du même nom
             proc.terminate()
             procs.append(proc)
         except psutil.NoSuchProcess:

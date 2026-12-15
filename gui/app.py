@@ -38,7 +38,7 @@ from .page_machine import MachinePage
 from .page_memory import MemoryPage
 from .page_organizer import OrganizerPage
 from .updates import UpdateDialog, UpdateManager
-from .widgets import Badge, Toast, button, label, notice
+from .widgets import AlertBar, Badge, Toast, button, label, notice
 
 NAV = [
     ("Nettoyage", theme.Glyph.CLEAN),
@@ -97,8 +97,9 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle(APP_NAME)
         self.resize(1240, 800)
-        self.setMinimumSize(980, 640)
+        self.setMinimumSize(1060, 680)
         self.config = empty_config()
+        self._alert_text = ""
         self._worker: Worker | None = None
         self._callback = None
         self._result = None
@@ -129,6 +130,19 @@ class MainWindow(QMainWindow):
         self.stack.setObjectName("pages")
         for page in self.pages:
             self.stack.addWidget(page)
+        # Alerte grave : visible sur toutes les pages (la page Mémoire a son propre bandeau, avec les actions).
+        self.alert_bar = AlertBar()
+        see = button("Voir", "danger")
+        see.clicked.connect(self._show_threats)
+        self.alert_bar.actions.addWidget(see)
+        self.alert_holder = QWidget()
+        holder = QVBoxLayout(self.alert_holder)
+        holder.setContentsMargins(32, 14, 32, 0)
+        holder.addWidget(self.alert_bar)
+        content_layout.addWidget(self.alert_holder)
+        self.stack.currentChanged.connect(self._refresh_alert)
+        self.memory_page.alert_changed.connect(self._set_alert)
+        self._set_alert(self.memory_page.alert_text())
         content_layout.addWidget(self.stack, 1)
         content_layout.addWidget(self._build_status_strip())
         layout.addWidget(content, 1)
@@ -225,7 +239,9 @@ class MainWindow(QMainWindow):
     def _refresh_icons(self) -> None:
         t = theme.tokens()
         for btn, (_text, glyph) in zip(self.nav_buttons, NAV):
-            btn.setIcon(theme.icon(glyph, t["muted"], 18, checked_color=t["accent"]))
+            alert = glyph == theme.Glyph.MEMORY and bool(self._alert_text)
+            btn.setIcon(theme.icon(glyph, t["danger" if alert else "muted"], 18,
+                                   checked_color=t["danger" if alert else "accent"]))
         self._refresh_update_button()
         self.btn_config.setIcon(theme.icon(theme.Glyph.SETTINGS, t["muted"], 18))
         self.btn_reload.setIcon(theme.icon(theme.Glyph.REFRESH, t["muted"], 18))
@@ -236,6 +252,19 @@ class MainWindow(QMainWindow):
         available = bool(self.updates.update)
         self.btn_update.setText("Mise à jour disponible" if available else "Mises à jour")
         self.btn_update.setIcon(theme.icon(theme.Glyph.UPDATE, theme.tokens()["accent" if available else "muted"], 18))
+
+    def _set_alert(self, text: str) -> None:
+        self._alert_text = text
+        self.alert_bar.set(text)
+        self._refresh_alert()
+        self._refresh_icons()
+
+    def _refresh_alert(self) -> None:
+        self.alert_holder.setVisible(bool(self._alert_text) and self.stack.currentWidget() is not self.memory_page)
+
+    def _show_threats(self) -> None:
+        self.memory_page.show_threats()  # avant l'affichage : la première ouverture analyse déjà d'elle-même
+        self.go_to(self.pages.index(self.memory_page))
 
     def _confirm_update(self, token: str) -> None:
         """La fenêtre tourne : l'installateur peut s'arrêter sans remettre l'ancienne version."""

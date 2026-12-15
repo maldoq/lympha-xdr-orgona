@@ -76,6 +76,7 @@ La clé privée reste sur le PC de l'éditeur, chiffrée par une phrase secrète
 
 ```
 core/       moteur : cleaner, memory, startup, machine, organizer, updater (mises à jour signées),
+            threats (règles d'alerte), process_info (descriptions), quarantine (retrait réversible),
             executor (exécution + annulation), config
 gui/        interface PySide6 : app (fenêtre + barre latérale), page_* (une par écran),
             widgets (cartes, badges, confirmations), theme (clair/sombre, icônes Segoe Fluent)

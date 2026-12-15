@@ -96,6 +96,10 @@ QFrame#row { background: $surface; border: 1px solid $border; border-radius: 10p
 QFrame#row:hover { border-color: $border_strong; }
 QFrame#row[checked="true"] { border-color: $accent; }
 QFrame#banner { background: $accent_soft; border: none; border-radius: 10px; }
+QFrame#alert { background: $danger_bg; border: 1px solid $danger; border-radius: 10px; }
+QFrame#alert[tone="warn"] { background: $warn_bg; border-color: $warn; }
+QFrame#alert QLabel { color: $danger; font-weight: 600; background: transparent; }
+QFrame#alert QLabel[tone="warn"] { color: $warn; }
 QFrame#statusStrip { background: $surface; border: none; border-top: 1px solid $border; }
 QFrame#toast { background: $toast_bg; border-radius: 10px; }
 QFrame#toast QLabel { color: $toast_text; }

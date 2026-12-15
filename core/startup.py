@@ -20,6 +20,8 @@ from ctypes import wintypes
 from dataclasses import dataclass, field
 from typing import Callable
 
+from .threats import RISK_CRITICAL, RISK_DANGER, RISK_NONE, RISK_WARN, norm as _norm, path_risks
+
 HKCU, HKLM = winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE
 _VIEW = winreg.KEY_WOW64_64KEY  # toujours la vue 64 bits du registre, même depuis un Python 32 bits
 
@@ -44,10 +46,6 @@ _TASK_DISABLED, _TASK_DISABLED_BY_USER, _TASK_ENABLED = 0, 1, 2
 _TASK_BY_POLICY = {3: False, 4: True}  # imposé par une stratégie : non modifiable
 _TASK_ENABLED_STATES = {_TASK_ENABLED, 4, 5}
 
-# Niveaux de risque
-RISK_NONE, RISK_WARN, RISK_DANGER = 0, 1, 2
-
-
 @dataclass
 class StartupEntry:
     name: str             # nom affiché
@@ -61,6 +59,7 @@ class StartupEntry:
     target: str = ""      # exécutable réellement lancé, si on a pu le déterminer
     app_key: str = ""     # clé de la tâche de démarrage (Store)
     locked: bool = False  # imposé par une stratégie
+    run_path: str = ""    # clé Run d'origine (kind = run)
     risks: list[str] = field(default_factory=list)
     risk: int = RISK_NONE
 
@@ -101,7 +100,7 @@ def _run_entries() -> list[StartupEntry]:
                     i += 1
                     command = str(value)
                     entries.append(StartupEntry(name, command, label, _read_state(hive, approved, name),
-                                                hive, approved, name, "run", executable_of(command)))
+                                                hive, approved, name, "run", executable_of(command), run_path=path))
         except OSError:
             continue
     return entries
@@ -284,67 +283,29 @@ def lnk_target(path: str) -> str:
 # ----------------------------------------------------------------------
 # Détection des entrées suspectes
 # ----------------------------------------------------------------------
-_SYSTEM_NAMES = {
-    "svchost.exe", "winlogon.exe", "csrss.exe", "lsass.exe", "services.exe", "smss.exe", "wininit.exe",
-    "explorer.exe", "dwm.exe", "taskmgr.exe", "taskhostw.exe", "conhost.exe", "spoolsv.exe", "rundll32.exe",
-    "dllhost.exe", "runtimebroker.exe", "sihost.exe", "ctfmon.exe", "audiodg.exe", "searchhost.exe",
-    "taskmanager.exe", "system.exe", "windowsupdate.exe", "msmpeng.exe",
-}
-_RANDOM_RE = re.compile(r"^(?:[0-9a-f]{8,}|[0-9]{6,})$", re.I)
 _SCRIPT_RE = re.compile(r"(-e(nc(odedcommand)?)?\s+[A-Za-z0-9+/=]{20,}|-w(indowstyle)?\s+hidden|iex\b|invoke-expression"
                         r"|downloadstring|downloadfile|frombase64string|https?://)", re.I)
 
 
-def _norm(path: str) -> str:
-    return os.path.normcase(os.path.normpath(os.path.expandvars(path))) if path else ""
-
-
-def _risky_dirs() -> list[tuple[str, str]]:
-    temp = os.environ.get("TEMP", "")
-    home = os.path.expanduser("~")
-    dirs = [
-        (temp, "lancé depuis le dossier temporaire"),
-        (os.path.join(os.environ.get("LOCALAPPDATA", ""), "Temp"), "lancé depuis le dossier temporaire"),
-        (os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "Temp"), "lancé depuis le dossier temporaire"),
-        (os.path.join(home, "Downloads"), "lancé depuis Téléchargements"),
-        (os.path.join(os.environ.get("PUBLIC", r"C:\Users\Public")), "lancé depuis le dossier Public"),
-    ]
-    return [(_norm(d) + os.sep, why) for d, why in dirs if d]
-
-
 def assess(entry: StartupEntry) -> StartupEntry:
-    """Remplit entry.risks / entry.risk. Heuristiques simples, choisies pour ne presque jamais se tromper."""
-    risks: list[str] = []
-    danger = False
-    if entry.kind != "store":
-        target = _norm(entry.target)
-        base = os.path.basename(target)
-        stem = os.path.splitext(base)[0]
-        if target:
-            for folder, why in _risky_dirs():
-                if target.startswith(folder):
-                    risks.append(why.capitalize())
-                    danger = True
-                    break
-            sysdir = _norm(os.environ.get("SystemRoot", r"C:\Windows"))
-            if base in _SYSTEM_NAMES and not os.path.dirname(target).startswith(sysdir):
-                risks.append(f"Porte le nom d'un programme Windows ({base}) hors du dossier Windows")
-                danger = True
-            if _RANDOM_RE.match(stem) or _RANDOM_RE.match(os.path.splitext(entry.name)[0]):
-                risks.append("Nom aléatoire, typique des logiciels malveillants")
-                danger = True
-            if os.path.isabs(target) and not os.path.exists(target):
-                risks.append("Le programme n'existe plus : entrée orpheline")
-        host = os.path.basename(_norm(executable_of(entry.command)))
-        if host and not os.path.splitext(host)[1]:
-            host += ".exe"  # « powershell -w hidden … »
-        if host in _HOSTS and _SCRIPT_RE.search(entry.command):
-            risks.append("Script caché ou téléchargé au démarrage")
-            danger = True
-        elif host in {"mshta.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe"}:
-            risks.append("Lance un script au démarrage")
-    entry.risks = risks
-    entry.risk = RISK_DANGER if danger else (RISK_WARN if risks else RISK_NONE)
+    """Remplit entry.risks / entry.risk."""
+    if entry.kind == "store":
+        return entry
+    level, risks = path_risks(entry.target, entry.name, at_startup=True)
+    target = os.path.expandvars(entry.target)
+    if os.path.isabs(target) and not os.path.exists(target):
+        risks.append("Le programme n'existe plus : cette entrée ne lance plus rien")
+        level = max(level, RISK_WARN)
+    host = os.path.basename(_norm(executable_of(entry.command)))
+    if host and not os.path.splitext(host)[1]:
+        host += ".exe"  # « powershell -w hidden … »
+    if host in _HOSTS and _SCRIPT_RE.search(entry.command):
+        risks.append("Script caché ou téléchargé au démarrage")
+        level = RISK_CRITICAL if level >= RISK_DANGER else RISK_DANGER
+    elif host in {"mshta.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe"}:
+        risks.append("Lance un script au démarrage")
+        level = max(level, RISK_WARN)
+    entry.risk, entry.risks = level, risks
     return entry
 
 

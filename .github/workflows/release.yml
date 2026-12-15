@@ -1,0 +1,50 @@
+# Un tag v* construit Lympha.exe et prépare un BROUILLON. Il n'est visible par personne tant que l'éditeur ne l'a pas
+# signé et publié depuis son PC : python tools/release.py publish <tag>
+name: Construire
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover tests
+
+  brouillon:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: tests
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.11"
+      - name: Vérifier la version et la clé publique
+        run: |
+          python -c "import os; from core.version import TAG; from core.update_config import PUBLIC_KEYS; assert TAG == os.environ['GITHUB_REF_NAME'], f'core/version.py donne {TAG}'; assert PUBLIC_KEYS, 'cle publique absente'"
+      - run: python -m pip install -r requirements-build.txt
+      - run: python -m PyInstaller lympha.spec --noconfirm
+      - name: Empreinte à comparer avant de signer
+        run: (Get-FileHash dist\Lympha.exe -Algorithm SHA256).Hash.ToLower()
+      - name: Créer le brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME dist\Lympha.exe --repo $env:GITHUB_REPOSITORY --draft --verify-tag --generate-notes --title "Lympha $env:GITHUB_REF_NAME"

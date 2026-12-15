@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Variante simplifiée pour 16-24 px : trait plus épais, sans la particule extérieure -->
+  <defs>
+    <linearGradient id="lymphaSmall" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14B8A6"/>
+      <stop offset="1" stop-color="#2F6FEB"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="104" fill="url(#lymphaSmall)"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#fff" stroke-width="80" stroke-linecap="round"
+          stroke-dasharray="720 223" transform="rotate(-14 256 256)"/>
+  <circle cx="276" cy="236" r="56" fill="#fff"/>
+</svg>

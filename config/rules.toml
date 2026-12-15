@@ -1,0 +1,230 @@
+# =====================================================================
+#  Lympha : configuration
+#  Chemins : ~, %VARIABLES% et dossiers Windows {Desktop} {Documents}
+#  {Downloads} {Pictures} {Videos} {Music} {Screenshots} {Home}
+#  (ces derniers suivent la redirection OneDrive automatiquement).
+#  Après modification : bouton « Recharger la configuration ».
+# =====================================================================
+
+
+# ---------------------------------------------------------------------
+#  NETTOYAGE DISQUE
+#  mode = "delete" : suppression définitive  |  "trash" : corbeille
+#  min_age_days    : âge RECOMMANDÉ, on ne touche qu'aux fichiers plus vieux
+#                    (modifiable dans l'interface, en heures ou en jours ;
+#                    la valeur choisie là-bas est mémorisée, celle-ci sert
+#                    de référence « Recommandé »)
+#  why             : explication affichée à côté de la valeur recommandée
+# ---------------------------------------------------------------------
+[[cleaner.target]]
+name = "Fichiers temporaires (utilisateur)"
+paths = ["%TEMP%", "%TMP%"]
+min_age_days = 1
+why = "Les fichiers plus récents servent souvent à une installation ou à un programme encore ouvert."
+mode = "delete"
+prune_empty_dirs = true
+enabled = true
+
+[[cleaner.target]]
+name = "Fichiers temporaires Windows (admin)"
+paths = ["%SystemRoot%\\Temp"]
+min_age_days = 2
+why = "Windows Update et les installateurs y déposent des fichiers utilisés pendant plusieurs heures, parfois jusqu'au redémarrage."
+mode = "delete"
+prune_empty_dirs = true
+enabled = false
+
+[[cleaner.target]]
+name = "Rapports d'erreurs et crash dumps"
+paths = ["%LOCALAPPDATA%\\CrashDumps", "%LOCALAPPDATA%\\Microsoft\\Windows\\WER\\ReportArchive"]
+min_age_days = 7
+why = "Une semaine pour consulter ou envoyer le rapport si un programme vient de planter."
+mode = "delete"
+prune_empty_dirs = true
+enabled = true
+
+[[cleaner.target]]
+name = "Captures et enregistrements d'écran"
+paths = ["{Screenshots}", "{Videos}\\Captures", "{Videos}\\Enregistrements d’écran", "{Videos}\\Screen Recordings"]
+min_age_days = 30
+why = "Laisse le temps de récupérer une capture récente ; elles partent à la corbeille, donc restent récupérables."
+mode = "trash"
+enabled = true
+
+[cleaner.recycle_bin]
+# Vider la corbeille est définitif : décoché par défaut dans l'interface.
+enabled = false
+
+
+# ---------------------------------------------------------------------
+#  MÉMOIRE
+#  Processus jamais proposés à la fermeture (nom d'exécutable, casse ignorée).
+# ---------------------------------------------------------------------
+[memory]
+protected = [
+  "system", "registry", "memory compression", "system idle process", "secure system",
+  "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "lsaiso.exe",
+  "svchost.exe", "dwm.exe", "explorer.exe", "sihost.exe", "fontdrvhost.exe", "ctfmon.exe",
+  "taskhostw.exe", "runtimebroker.exe", "dllhost.exe", "conhost.exe", "audiodg.exe", "spoolsv.exe",
+  "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "textinputhost.exe",
+  "applicationframehost.exe", "securityhealthsystray.exe", "securityhealthservice.exe", "msmpeng.exe",
+]
+
+
+# ---------------------------------------------------------------------
+#  RANGEMENT
+#  Sources : dossiers analysés (fichiers à la racine seulement).
+#  ignore  : motifs de noms jamais touchés.
+#  min_age_minutes : ignore les fichiers modifiés il y a moins de N minutes
+#                    (téléchargement ou écriture en cours).
+# ---------------------------------------------------------------------
+[organizer]
+min_age_minutes = 2
+ignore = ["*.lnk", "*.url", "desktop.ini", "*.crdownload", "*.part", "*.partial", "*.tmp", "~$*"]
+
+[[organizer.source]]
+name = "Bureau"
+path = "{Desktop}"
+
+[[organizer.source]]
+name = "Téléchargements"
+path = "{Downloads}"
+
+[[organizer.source]]
+name = "Documents (racine)"
+path = "{Documents}"
+
+# ---------------------------------------------------------------------
+#  RÈGLES : testées dans l'ordre, la première qui correspond gagne.
+#    pattern     : regex Python sur le nom SANS extension ; les groupes
+#                  nommés (?P<x>...) deviennent des variables {x}
+#    extensions  : liste d'extensions (sans le point)
+#    sources     : limite la règle à certaines sources (par leur « name »)
+#    destination : dossier cible (modèle)
+#    rename      : nouveau nom sans extension (modèle), facultatif ; sans
+#                  « rename », le fichier garde son nom (convention comprise)
+#    [organizer.rule.map.<variable>] : table « code = "nom de dossier" »
+#                  appliquée à la variable ; un code absent de la table
+#                  est utilisé tel quel comme nom de dossier
+#  Variables toujours disponibles : {nom} {ext} {annee} {mois} + dossiers Windows
+#  Un fichier qui ne correspond à rien n'est PAS déplacé (« non classé »).
+# ---------------------------------------------------------------------
+
+# =====================================================================
+#  CONVENTION DE NOMMAGE
+#
+#  Fichiers de cours : ECOLE_NIVEAU_COURS_TYPE_titre.ext
+#    UNIV_M1S1_SecuCloud_TP_Lab-local-01-Montage.docx
+#      ECOLE  : sigle en majuscules                     UNIV
+#      NIVEAU : cycle (L|M|D) + année + S + semestre    M1S1, L3S5
+#      COURS  : code court sans espace ni _             SecuCloud (table ci-dessous)
+#      TYPE   : CM TD TP EXAM DEVOIR PROJET
+#      titre  : mots séparés par des tirets
+#    -> Documents\School\UNIV\Master 1\Semestre 1\Sécurité du cloud\TP\
+#  Administratif : UNIV_M1S1_Admin_titre -> ...\Semestre 1\Administratif\
+#  Professionnel : PRO_Organisation_titre -> Documents\Professional\<dossier>
+#  Personnel     : PERSO_Categorie_titre  -> Documents\Personal\<dossier>
+#  Famille       : FAM_Personne_titre     -> Documents\Family\<dossier>
+#  Le fichier GARDE son nom complet une fois rangé.
+#
+#  CONVENTION DES DOSSIERS
+#    School\<ÉCOLE>\<Master 1>\<Semestre 1>\<Nom du cours>\
+#        {Cours, TD, TP, Examens, Devoirs, Projets} + Administratif par semestre
+#    Professional\<Organisation> · Personal\<Thème> · Family\<Personne>
+#    Sensible · Installateurs · Archives · À trier
+#    Nouveau dossier : en français, majuscule initiale, accents et espaces
+#    autorisés, pas de « _ », pas de date (sauf une année seule).
+#    Nouveau cours : ajoute son code dans la table map.cours ci-dessous.
+# =====================================================================
+
+[[organizer.rule]]
+name = "Administratif école"
+pattern = '^(?P<ecole>[A-Z][A-Za-z0-9-]*)_(?P<cycle>[LMD])(?P<an>\d)S(?P<semestre>\d{1,2})_Admin_(?P<titre>.+)$'
+destination = "{Documents}\\School\\{ecole}\\{cycle} {an}\\Semestre {semestre}\\Administratif"
+[organizer.rule.map.cycle]
+L = "Licence"
+M = "Master"
+D = "Doctorat"
+
+[[organizer.rule]]
+name = "Cours"
+pattern = '^(?P<ecole>[A-Z][A-Za-z0-9-]*)_(?P<cycle>[LMD])(?P<an>\d)S(?P<semestre>\d{1,2})_(?P<cours>[A-Za-z0-9-]+)_(?P<type>CM|TD|TP|EXAM|DEVOIR|PROJET)_(?P<titre>.+)$'
+destination = "{Documents}\\School\\{ecole}\\{cycle} {an}\\Semestre {semestre}\\{cours}\\{type}"
+[organizer.rule.map.cycle]
+L = "Licence"
+M = "Master"
+D = "Doctorat"
+[organizer.rule.map.type]
+CM = "Cours"
+TD = "TD"
+TP = "TP"
+EXAM = "Examens"
+DEVOIR = "Devoirs"
+PROJET = "Projets"
+[organizer.rule.map.cours]
+# Exemples à remplacer par tes cours : code = "nom du dossier"
+Maths = "Mathématiques"
+Reseaux = "Réseaux"
+SecuCloud = "Sécurité du cloud"
+
+[[organizer.rule]]
+name = "Professionnel"
+pattern = '^PRO_(?P<org>[^_]+)_(?P<titre>.+)$'
+destination = "{Documents}\\Professional\\{org}"
+[organizer.rule.map.org]
+Association = "Association"
+
+[[organizer.rule]]
+name = "Famille"
+pattern = '^FAM_(?P<personne>[^_]+)_(?P<titre>.+)$'
+destination = "{Documents}\\Family\\{personne}"
+[organizer.rule.map.personne]
+Parents = "Parents"
+
+[[organizer.rule]]
+name = "Personnel"
+pattern = '^PERSO_(?P<categorie>[^_]+)_(?P<titre>.+)$'
+destination = "{Documents}\\Personal\\{categorie}"
+[organizer.rule.map.categorie]
+CV = "CV"
+Lectures = "Lectures"
+Certificats = "Certificats"
+
+# --- Par type de fichier (Bureau et Téléchargements uniquement) -------
+[[organizer.rule]]
+name = "Images"
+extensions = ["jpg", "jpeg", "png", "gif", "bmp", "tiff", "webp", "heic", "svg"]
+sources = ["Bureau", "Téléchargements"]
+destination = "{Pictures}\\{annee}"
+
+[[organizer.rule]]
+name = "Vidéos"
+extensions = ["mp4", "mkv", "avi", "mov", "flv", "wmv", "webm"]
+sources = ["Bureau", "Téléchargements"]
+destination = "{Videos}"
+
+[[organizer.rule]]
+name = "Musique"
+extensions = ["mp3", "wav", "flac", "m4a", "ogg"]
+sources = ["Bureau", "Téléchargements"]
+destination = "{Music}"
+
+[[organizer.rule]]
+name = "Installateurs"
+extensions = ["exe", "msi", "msix", "appx"]
+sources = ["Bureau", "Téléchargements"]
+destination = "{Documents}\\Installateurs"
+
+[[organizer.rule]]
+name = "Archives"
+extensions = ["zip", "rar", "7z", "tar", "gz", "iso"]
+sources = ["Bureau", "Téléchargements"]
+destination = "{Documents}\\Archives"
+
+# Documents sans nomenclature : rapatriés à la racine de Documents,
+# où ils apparaîtront « non classés » jusqu'à ce que tu les renommes.
+[[organizer.rule]]
+name = "Documents à classer"
+extensions = ["pdf", "doc", "docx", "odt", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "pptm", "txt", "md"]
+sources = ["Bureau", "Téléchargements"]
+destination = "{Documents}"

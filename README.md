@@ -1,0 +1,85 @@
+# Lympha
+
+Module de l'écosystème Orgona : nettoyage disque, analyse mémoire et rangement de fichiers pour Windows,
+avec une interface PySide6. Logo et icônes dans `branding/` (régénérer avec `branding\build_icons.py`).
+Socle du futur EDR : le moteur (`core/`) n'a aucune dépendance à l'interface (`gui/`).
+
+## Lancer
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py
+```
+
+Pour nettoyer `C:\Windows\Temp`, lance l'application en administrateur.
+
+## Construire l'exe
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.\.venv\Scripts\python.exe -m PyInstaller lympha.spec --noconfirm
+```
+
+Résultat : `dist\Lympha.exe`, un seul fichier, sans Python à installer.
+
+L'exe utilise ses propres règles, `%LOCALAPPDATA%\Lympha\rules.toml`, copiées depuis `config/rules.toml` au premier
+lancement puis jamais écrasées, même par une mise à jour. En développement, `config/rules.local.toml` (ignoré par git)
+remplace `config/rules.toml` s'il existe : mets-y tes règles personnelles.
+
+## Mises à jour
+
+Lympha cherche une nouvelle version sur GitHub une fois par jour au plus (désactivable dans « Mises à jour »). Rien ne
+s'installe sans clic. Chaque version est signée (Ed25519) : Lympha refuse un fichier modifié, mal signé ou plus ancien.
+Si la nouvelle version ne démarre pas, l'ancienne est remise en place.
+
+### Publier une version
+
+Une seule fois, sur un PC sain : `python tools/release.py keygen`, puis commiter `core/update_config.py`.
+Il faut aussi [GitHub CLI](https://cli.github.com) connecté (`gh auth login`).
+
+1. Changer `VERSION` dans `core/version.py`, commiter et pousser.
+2. Créer et pousser le tag, par exemple `git tag v0.10.0-beta` puis `git push origin v0.10.0-beta`.
+3. GitHub teste le code, construit l'exe et prépare un brouillon (onglet Actions).
+4. `python tools/release.py publish v0.10.0-beta` : compare l'empreinte, signe et publie.
+
+La clé privée reste sur le PC de l'éditeur, chiffrée par une phrase secrète. Elle ne va jamais sur GitHub.
+
+## Principes
+
+- **Analyser d'abord** : chaque onglet montre ce qui va se passer ; rien n'est modifié sans « Nettoyer » / « Ranger » + confirmation.
+- **Aucun écrasement** : un doublon devient `nom (1).ext`.
+- **Rangement annulable** : chaque rangement est journalisé dans `%LOCALAPPDATA%\Lympha\journal`.
+- **Jamais de suppression d'un fichier non classé** : il reste en place et apparaît en gris.
+- Les jonctions et liens symboliques ne sont jamais suivis, et les dossiers racine (Documents, Bureau, `C:\`…) sont refusés comme cible de nettoyage.
+
+## Nomenclature
+
+| Format | Exemple | Destination |
+|---|---|---|
+| `ECOLE_NIVEAU_COURS_TYPE_titre` | `UNIV_M1S1_SecuCloud_TP_Lab-01.docx` | `Documents\School\UNIV\Master 1\Semestre 1\Sécurité du cloud\TP\` |
+| `ECOLE_NIVEAU_Admin_titre` | `UNIV_M1S1_Admin_EDT-novembre.xlsx` | `Documents\School\UNIV\Master 1\Semestre 1\Administratif\` |
+| `PRO_Organisation_titre` | `PRO_Association_Budget.xlsx` | `Documents\Professional\Association\` |
+| `PERSO_Categorie_titre` | `PERSO_CV_CV-anglais.pdf` | `Documents\Personal\CV\` |
+| `FAM_Personne_titre` | `FAM_Parents_Assurance.pdf` | `Documents\Family\Parents\` |
+
+- `NIVEAU` = cycle (`L`, `M`, `D`) + année + `S` + semestre : `M1S1`, `L2S4`, `L3S5`.
+- `TYPE` ∈ `CM TD TP EXAM DEVOIR PROJET` → sous-dossiers `Cours TD TP Examens Devoirs Projets`.
+- Le fichier garde son nom complet une fois rangé.
+- Les codes (cours, organisations, catégories) sont traduits en noms de dossiers par les tables `map` de
+  [config/rules.toml](config/rules.toml). Un code inconnu devient le nom du dossier tel quel. Pour un nouveau cours,
+  ajoute une ligne dans `map.cours`.
+- Nouveau dossier : en français, majuscule initiale, accents et espaces autorisés, pas de `_`, pas de date
+  (sauf une année seule).
+
+## Structure
+
+```
+core/       moteur : cleaner, memory, startup, machine, organizer, updater (mises à jour signées),
+            executor (exécution + annulation), config
+gui/        interface PySide6 : app (fenêtre + barre latérale), page_* (une par écran),
+            widgets (cartes, badges, confirmations), theme (clair/sombre, icônes Segoe Fluent)
+config/     rules.toml : cibles de nettoyage, processus protégés, sources et règles de rangement
+tools/      release.py : clé de signature et publication des versions
+tests/      tests automatiques (mises à jour, raccourcis)
+```

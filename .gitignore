@@ -1,0 +1,17 @@
+# Environnement et constructions
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/
+release/
+*.log
+
+# Données personnelles : ne jamais publier
+rangement/
+config/rules.local.toml
+*.lnk
+
+# Clés de signature : ne jamais publier
+*.pem
+*.key

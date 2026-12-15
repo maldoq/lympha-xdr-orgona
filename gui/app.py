@@ -1,0 +1,370 @@
+"""Fenêtre principale : barre latérale, pages, bandeau d'état, notifications et tâches en arrière-plan."""
+from __future__ import annotations
+
+import ctypes
+import os
+import subprocess
+import sys
+
+from PySide6.QtCore import QRectF, QSettings, Qt, QTimer
+from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import (
+    QApplication,
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QProgressBar,
+    QSizePolicy,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from pathlib import Path
+
+from core.config import CONFIG_PATH, FROZEN, PROJECT_ROOT, empty_config, load_config
+from core import updater
+from core.utils import ConfigError, is_admin
+from core.version import VERSION, VERSION_LABEL
+
+from . import theme
+from .common import Worker
+from .page_cleaner import CleanerPage
+from .page_journal import JournalPage
+from .page_machine import MachinePage
+from .page_memory import MemoryPage
+from .page_organizer import OrganizerPage
+from .updates import UpdateDialog, UpdateManager
+from .widgets import Badge, Toast, button, label, notice
+
+NAV = [
+    ("Nettoyage", theme.Glyph.CLEAN),
+    ("Mémoire", theme.Glyph.MEMORY),
+    ("Rangement", theme.Glyph.FOLDER),
+    ("Machine", theme.Glyph.MACHINE),
+    ("Journal", theme.Glyph.JOURNAL),
+]
+
+
+APP_NAME = "Lympha"
+APP_ID = "Orgona.Lympha"
+
+
+def create_app(argv=None) -> QApplication:
+    # Sans identifiant propre, Windows regroupe la fenêtre sous l'icône de python.exe dans la barre des tâches.
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+    except (OSError, AttributeError):
+        pass
+    app = QApplication(argv if argv is not None else sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setApplicationDisplayName(APP_NAME)
+    app.setApplicationVersion(VERSION)
+    app.setOrganizationName("Orgona")
+    app.setWindowIcon(QIcon(str(theme.ASSETS / "lympha.ico")))
+    _migrate_settings()
+    theme.apply(app, theme.preferred_mode())
+    return app
+
+
+def _migrate_settings() -> None:
+    """Reprend les préférences enregistrées sous l'ancien nom du projet (thème, dernier nettoyage)."""
+    settings = QSettings()
+    if settings.allKeys():
+        return
+    old = QSettings("objectif1", "objectif1")
+    for key in old.allKeys():
+        settings.setValue(key, old.value(key))
+
+
+def brand_pixmap(size: int) -> QPixmap:
+    ratio = 2
+    pixmap = QPixmap(size * ratio, size * ratio)
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    QSvgRenderer(str(theme.ASSETS / "lympha-mark.svg")).render(painter, QRectF(0, 0, size, size))
+    painter.end()
+    return pixmap
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, updated_token: str | None = None):
+        super().__init__()
+        self.setWindowTitle(APP_NAME)
+        self.resize(1240, 800)
+        self.setMinimumSize(980, 640)
+        self.config = empty_config()
+        self._worker: Worker | None = None
+        self._callback = None
+        self._result = None
+        self.updates = UpdateManager(self)
+        self.updates.changed.connect(self._refresh_update_button)
+
+        root = QWidget()
+        root.setObjectName("root")
+        layout = QHBoxLayout(root)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self._build_sidebar())
+
+        content = QWidget()
+        content.setObjectName("content")
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(0)
+
+        self.journal_page = JournalPage(self)
+        self.cleaner_page = CleanerPage(self)
+        self.memory_page = MemoryPage(self)
+        self.organizer_page = OrganizerPage(self)
+        self.machine_page = MachinePage(self)
+        self.pages = [self.cleaner_page, self.memory_page, self.organizer_page, self.machine_page,
+                      self.journal_page]
+        self.stack = QStackedWidget()
+        self.stack.setObjectName("pages")
+        for page in self.pages:
+            self.stack.addWidget(page)
+        content_layout.addWidget(self.stack, 1)
+        content_layout.addWidget(self._build_status_strip())
+        layout.addWidget(content, 1)
+        self.setCentralWidget(root)
+
+        self.toast_widget = Toast(content)
+        self.nav_buttons[0].setChecked(True)
+        self.reload_config(initial=True)
+        if updated_token:
+            QTimer.singleShot(1500, lambda: self._confirm_update(updated_token))
+        self.updates.start()
+
+    # ------------------------------------------------------------------
+    def _build_sidebar(self) -> QFrame:
+        sidebar = QFrame()
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(232)
+        layout = QVBoxLayout(sidebar)
+        layout.setContentsMargins(14, 22, 14, 16)
+        layout.setSpacing(4)
+
+        brand = QHBoxLayout()
+        brand.setContentsMargins(4, 0, 0, 0)
+        brand.setSpacing(10)
+        logo = QLabel()
+        logo.setPixmap(brand_pixmap(36))
+        brand.addWidget(logo)
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        name = QLabel(APP_NAME)
+        name.setObjectName("appName")
+        tag = QLabel(f"Orgona · {VERSION_LABEL}")
+        tag.setObjectName("appTag")
+        names.addWidget(name)
+        names.addWidget(tag)
+        brand.addLayout(names, 1)
+        layout.addLayout(brand)
+        layout.addSpacing(24)
+
+        self.nav_group = QButtonGroup(self)
+        self.nav_group.setExclusive(True)
+        self.nav_buttons = []
+        for i, (text, _glyph) in enumerate(NAV):
+            btn = button(text)
+            btn.setObjectName("nav")
+            btn.setCheckable(True)
+            btn.setProperty("variant", None)
+            self.nav_group.addButton(btn, i)
+            self.nav_buttons.append(btn)
+            layout.addWidget(btn)
+        self.nav_group.idClicked.connect(lambda i: self.stack.setCurrentIndex(i))
+        layout.addStretch(1)
+
+        self.btn_config = button("Configuration")
+        self.btn_reload = button("Recharger la config")
+        self.btn_theme = button("")
+        self.btn_update = button("Mises à jour")
+        self.btn_update.clicked.connect(lambda: UpdateDialog(self, self.updates).exec())
+        for btn in (self.btn_update, self.btn_config, self.btn_reload, self.btn_theme):
+            btn.setObjectName("nav")
+            layout.addWidget(btn)
+        self.btn_config.clicked.connect(self.open_config)
+        self.btn_reload.clicked.connect(lambda: self.reload_config())
+        self.btn_theme.clicked.connect(self.toggle_theme)
+
+        layout.addSpacing(10)
+        admin = is_admin()
+        badge = Badge("Administrateur" if admin else "Utilisateur standard", "success" if admin else None)
+        badge.setToolTip("Lance en administrateur pour nettoyer C:\\Windows\\Temp" if not admin else "")
+        layout.addWidget(badge)
+        self._refresh_icons()
+        return sidebar
+
+    def _build_status_strip(self) -> QFrame:
+        strip = QFrame()
+        strip.setObjectName("statusStrip")
+        strip.setFixedHeight(40)
+        layout = QHBoxLayout(strip)
+        layout.setContentsMargins(32, 0, 20, 0)
+        layout.setSpacing(12)
+        self.status_label = label("Prêt", "small")
+        self.status_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        layout.addWidget(self.status_label, 1)
+        self.progress = QProgressBar()
+        self.progress.setTextVisible(False)
+        self.progress.setFixedWidth(200)
+        self.progress.hide()
+        layout.addWidget(self.progress)
+        show_log = button("Voir le journal", "ghost")
+        show_log.clicked.connect(lambda: self.go_to(self.pages.index(self.journal_page)))
+        layout.addWidget(show_log)
+        return strip
+
+    def _refresh_icons(self) -> None:
+        t = theme.tokens()
+        for btn, (_text, glyph) in zip(self.nav_buttons, NAV):
+            btn.setIcon(theme.icon(glyph, t["muted"], 18, checked_color=t["accent"]))
+        self._refresh_update_button()
+        self.btn_config.setIcon(theme.icon(theme.Glyph.SETTINGS, t["muted"], 18))
+        self.btn_reload.setIcon(theme.icon(theme.Glyph.REFRESH, t["muted"], 18))
+        self.btn_theme.setIcon(theme.icon(theme.Glyph.THEME, t["muted"], 18))
+        self.btn_theme.setText("Thème clair" if theme.is_dark() else "Thème sombre")
+
+    def _refresh_update_button(self) -> None:
+        available = bool(self.updates.update)
+        self.btn_update.setText("Mise à jour disponible" if available else "Mises à jour")
+        self.btn_update.setIcon(theme.icon(theme.Glyph.UPDATE, theme.tokens()["accent" if available else "muted"], 18))
+
+    def _confirm_update(self, token: str) -> None:
+        """La fenêtre tourne : l'installateur peut s'arrêter sans remettre l'ancienne version."""
+        updater.mark(token, "healthy")
+        self.log(f"Lympha a été mis à jour : version {VERSION_LABEL}.")
+        self.toast(f"Lympha est à jour : version {VERSION_LABEL}.")
+
+    def go_to(self, index: int) -> None:
+        self.nav_buttons[index].setChecked(True)
+        self.stack.setCurrentIndex(index)
+
+    def toggle_theme(self) -> None:
+        theme.toggle(QApplication.instance())
+        self._refresh_icons()
+        theme.set_titlebar_theme(self)
+
+    def relaunch_as_admin(self) -> None:
+        """Relance Lympha avec les droits administrateur (Windows affiche sa demande de confirmation)."""
+        if self.is_busy():
+            self.toast("Attends la fin de l'opération en cours.")
+            return
+        exe = Path(sys.executable)
+        if FROZEN:
+            # La nouvelle instance doit s'extraire elle-même, pas réutiliser le dossier de celle qui se ferme.
+            os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+            params, folder = None, exe.parent
+        else:
+            pythonw = exe.with_name("pythonw.exe")
+            exe = pythonw if pythonw.exists() else exe
+            params, folder = f'"{PROJECT_ROOT / "main.py"}"', PROJECT_ROOT
+        result = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(exe), params, str(folder), 1)
+        if result > 32:
+            self.close()
+        else:
+            self.toast("Relance annulée : Lympha reste en utilisateur standard.")
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        theme.set_titlebar_theme(self)
+
+    # ------------------------------------------------------------------
+    def log(self, message: str) -> None:
+        self.journal_page.append(message)
+        last = [line for line in str(message).splitlines() if line.strip()]
+        if last:
+            self.status_label.setText(last[-1])
+
+    def toast(self, message: str) -> None:
+        self.toast_widget.show_message(message)
+
+    def open_config(self) -> None:
+        try:
+            os.startfile(CONFIG_PATH)  # éditeur associé aux .toml
+        except OSError:
+            subprocess.Popen(["notepad.exe", str(CONFIG_PATH)])
+
+    def reload_config(self, initial: bool = False) -> None:
+        if self.is_busy():
+            return
+        try:
+            self.config = load_config()
+        except ConfigError as exc:
+            self.log(f"⚠ Configuration invalide : {exc}")
+            notice(self, "Configuration invalide", str(exc))
+            if not initial:
+                return
+        for page in self.pages:
+            page.apply_config()
+        if not initial:
+            self.toast("Configuration rechargée.")
+
+    # ------------------------------------------------------------------
+    def is_busy(self) -> bool:
+        return self._worker is not None
+
+    def run_task(self, fn, callback, *args, **kwargs) -> bool:
+        """Lance ``fn`` dans un thread puis appelle ``callback(résultat)`` dans le thread graphique.
+
+        ``_label`` (facultatif) : texte affiché dans le bandeau d'état pendant la tâche.
+        """
+        task_label = kwargs.pop("_label", "Traitement en cours…")
+        if self.is_busy():
+            self.toast("Une opération est déjà en cours.")
+            return False
+        self._callback, self._result = callback, None
+        worker = Worker(fn, args, kwargs, self)
+        worker.progress.connect(self.progress.setValue)
+        worker.message.connect(self.log)
+        worker.succeeded.connect(self._on_succeeded)
+        worker.failed.connect(self._on_failed)
+        worker.finished.connect(self._on_finished)
+        self._worker = worker
+        self.status_label.setText(task_label)
+        self._set_busy(True)
+        worker.start()
+        return True
+
+    def _on_succeeded(self, result) -> None:
+        self._result = ("ok", result)
+
+    def _on_failed(self, details: str) -> None:
+        self._result = ("error", details)
+
+    def _on_finished(self) -> None:
+        # Le callback est appelé APRÈS la fin du thread : il peut donc relancer une tâche.
+        worker, self._worker = self._worker, None
+        if worker:
+            worker.deleteLater()
+        self._set_busy(False)
+        status, payload = self._result or ("error", "La tâche s'est arrêtée sans résultat.")
+        if status == "ok":
+            self._callback(payload)
+        else:
+            self.log(f"⚠ Erreur :\n{payload}")
+            notice(self, "Une erreur est survenue", payload.split("\n\n", 1)[0] + "\n\nDétails dans le journal.")
+
+    def _set_busy(self, busy: bool) -> None:
+        self.progress.setValue(0)
+        self.progress.setVisible(busy)
+        for page in self.pages:
+            page.set_busy(busy)
+
+    def closeEvent(self, event) -> None:
+        if self.is_busy():
+            self.toast("Une opération est en cours : attends qu'elle se termine avant de fermer.")
+            event.ignore()
+            return
+        for page in self.pages:
+            if hasattr(page, "shutdown"):
+                page.shutdown()
+        self.updates.shutdown()
+        super().closeEvent(event)

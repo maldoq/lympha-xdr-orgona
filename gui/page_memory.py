@@ -176,8 +176,9 @@ class MemoryPage(Page):
         self.btn_elevate = button("Relancer en administrateur", glyph=theme.Glyph.SHIELD,
                                   tooltip="Nécessaire pour modifier les entrées « machine »")
         self.btn_elevate.clicked.connect(self.main.relaunch_as_admin)
-        self.btn_elevate.setVisible(not is_admin())
         start_footer.addWidget(self.btn_elevate)
+        if is_admin():
+            self.btn_elevate.hide()
         start_layout.addLayout(start_footer)
 
         self.stack = QStackedWidget()

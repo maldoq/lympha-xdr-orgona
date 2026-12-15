@@ -108,6 +108,12 @@ QFrame#toast QLabel { color: $toast_text; }
 QLineEdit { background: $surface; border: 1px solid $border; border-radius: 8px; padding: 6px 10px;
             selection-background-color: $accent; selection-color: $accent_text; }
 QLineEdit:focus { border-color: $accent; }
+QPlainTextEdit#patterns { background: $surface; border: 1px solid $border; border-radius: 8px; padding: 6px; }
+QPlainTextEdit#patterns:focus { border-color: $accent; }
+QListWidget#folders { background: $surface; border: 1px solid $border; border-radius: 8px; padding: 4px; outline: 0; }
+QListWidget#folders::item { padding: 6px 8px; border-radius: 6px; }
+QListWidget#folders::item:hover { background: $hover; }
+QListWidget#folders::item:selected { background: $selection; color: $text; }
 QSpinBox, QComboBox { background: $surface; border: 1px solid $border; border-radius: 7px; padding: 3px 8px;
                       min-height: 20px; selection-background-color: $accent; selection-color: $accent_text; }
 QSpinBox:focus, QComboBox:focus, QComboBox:on { border-color: $accent; }
@@ -250,6 +256,11 @@ def set_titlebar_theme(widget: QWidget) -> None:
 # ----------------------------------------------------------------------
 class Glyph:
     UPDATE = "\uE896"
+    ADD = "\uE710"
+    EDIT = "\uE70F"
+    DELETE = "\uE74D"
+    UP = "\uE70E"
+    DOWN = "\uE70D"
     MACHINE = "\uE7F8"
     CLEAN = ""
     MEMORY = ""

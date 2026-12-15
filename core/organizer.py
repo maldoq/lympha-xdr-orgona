@@ -1,6 +1,6 @@
 """Rangement de fichiers piloté par les règles de config/rules.toml.
 
-Une règle correspond si TOUTES ses conditions sont vraies (sources, extensions, pattern).
+Une règle correspond si TOUTES ses conditions sont vraies (sources, extensions, pattern, keywords).
 Les règles sont testées dans l'ordre : la première qui correspond gagne.
 Un fichier qui ne correspond à aucune règle n'est JAMAIS déplacé : il est signalé « non classé ».
 """
@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
 from fnmatch import fnmatch
@@ -27,6 +28,17 @@ from .utils import (
 )
 
 
+def words_of(text: str) -> list[str]:
+    """Mots d'un nom, sans accents, majuscules, séparateurs ni « s » final : « Réseaux_TP3 » -> reseaux, tp, 3."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).casefold()
+    words = re.findall(r"[^\W\d_]+|\d+", plain)
+    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]
+
+
+def _joined(text: str) -> str:
+    return f" {' '.join(words_of(text))} "
+
+
 @dataclass(frozen=True)
 class Rule:
     name: str
@@ -35,6 +47,7 @@ class Rule:
     extensions: frozenset[str] = frozenset()
     sources: frozenset[str] = frozenset()
     rename: str | None = None
+    keywords: tuple[str, ...] = ()  # un seul suffit ; mots entiers, déjà passés par _joined
     # Tables de correspondance par variable : {"cours": {"secucloud": "Sécurité du cloud"}, ...}
     # (clés en minuscules). Une valeur absente de la table est gardée telle quelle.
     maps: dict = field(default_factory=dict, hash=False, compare=False)
@@ -45,6 +58,10 @@ class Rule:
             return None
         if self.extensions and ext not in self.extensions:
             return None
+        if self.keywords:
+            name = _joined(stem)
+            if not any(k in name for k in self.keywords):
+                return None
         if self.pattern is None:
             return {}
         m = self.pattern.match(stem)
@@ -69,8 +86,11 @@ def parse_rules(raw_rules: list[dict]) -> list[Rule]:
                 pattern = re.compile(raw["pattern"])
             except re.error as exc:
                 raise ConfigError(f"Règle « {name} » : regex invalide ({exc}).") from exc
-        if pattern is None and not raw.get("extensions"):
-            raise ConfigError(f"Règle « {name} » : il faut au moins « pattern » ou « extensions ».")
+        keywords = tuple(_joined(str(k)) for k in raw.get("keywords", []))
+        if any(not k.strip() for k in keywords):
+            raise ConfigError(f"Règle « {name} » : un mot-clé doit contenir au moins une lettre ou un chiffre.")
+        if pattern is None and not raw.get("extensions") and not keywords:
+            raise ConfigError(f"Règle « {name} » : il faut au moins « pattern », « keywords » ou « extensions ».")
         maps = {}
         for var, table in raw.get("map", {}).items():
             if not isinstance(table, dict):
@@ -78,6 +98,8 @@ def parse_rules(raw_rules: list[dict]) -> list[Rule]:
             if pattern is None or var not in pattern.groupindex:
                 raise ConfigError(f"Règle « {name} » : map.{var} ne correspond à aucun groupe (?P<{var}>…) du pattern.")
             maps[var] = {str(k).lower(): str(v) for k, v in table.items()}
+        if not raw.get("enabled", True):
+            continue  # règle mise en pause : vérifiée, mais pas appliquée
         rules.append(Rule(
             name=name,
             destination=raw["destination"],
@@ -85,6 +107,7 @@ def parse_rules(raw_rules: list[dict]) -> list[Rule]:
             extensions=frozenset(e.lower().lstrip(".") for e in raw.get("extensions", [])),
             sources=frozenset(raw.get("sources", [])),
             rename=raw.get("rename"),
+            keywords=keywords,
             maps=maps,
         ))
     return rules

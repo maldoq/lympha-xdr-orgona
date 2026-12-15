@@ -18,7 +18,6 @@ JOURNAL_DIR = DATA_DIR / "journal"
 # L'exe s'extrait dans un dossier temporaire effacé à la fermeture : les règles modifiables vivent donc à part.
 # En développement, config/rules.local.toml (hors de git) permet de garder ses règles personnelles pour soi.
 LOCAL_CONFIG = DEFAULT_CONFIG.with_name("rules.local.toml")
-CONFIG_PATH = DATA_DIR / "rules.toml" if FROZEN else LOCAL_CONFIG if LOCAL_CONFIG.exists() else DEFAULT_CONFIG
 
 # Ancien nom du projet : on récupère le journal d'annulation existant.
 if not DATA_DIR.exists() and (_LOCAL / "objectif1").is_dir():
@@ -26,6 +25,16 @@ if not DATA_DIR.exists() and (_LOCAL / "objectif1").is_dir():
         (_LOCAL / "objectif1").rename(DATA_DIR)
     except OSError:
         pass
+
+
+def writable_config_path() -> Path:
+    """Fichier modifié par l'interface : en développement, jamais les règles d'origine suivies par git."""
+    return DATA_DIR / "rules.toml" if FROZEN else LOCAL_CONFIG
+
+
+def config_path() -> Path:
+    path = writable_config_path()
+    return path if FROZEN or path.exists() else DEFAULT_CONFIG
 
 
 def empty_config() -> dict:
@@ -38,17 +47,19 @@ def empty_config() -> dict:
 
 def ensure_config() -> None:
     """Dépose les règles d'origine au premier lancement de l'exe, sans jamais écraser celles de l'utilisateur."""
-    if CONFIG_PATH.exists():
+    path = config_path()
+    if path.exists():
         return
     try:
-        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(DEFAULT_CONFIG, CONFIG_PATH)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(DEFAULT_CONFIG, path)
     except OSError as exc:
-        raise ConfigError(f"Impossible de créer {CONFIG_PATH} : {exc}") from exc
+        raise ConfigError(f"Impossible de créer {path} : {exc}") from exc
 
 
-def load_config(path: Path = CONFIG_PATH) -> dict:
-    if path == CONFIG_PATH and FROZEN:
+def load_config(path: Path | None = None) -> dict:
+    path = path or config_path()
+    if FROZEN and path == config_path():
         ensure_config()
     try:
         with open(path, "rb") as f:

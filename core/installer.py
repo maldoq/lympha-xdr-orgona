@@ -103,7 +103,7 @@ def register() -> None:
     """Inscrit Lympha dans « Applications installées ». Rappelé à chaque lancement : la version y reste exacte."""
     exe = target_exe()
     values = {
-        "DisplayName": "Lympha", "DisplayVersion": VERSION_LABEL, "Publisher": "Orgona", "DisplayIcon": f"{exe},0",
+        "DisplayName": "Lympha", "DisplayVersion": VERSION_LABEL, "Publisher": "Gestiona", "DisplayIcon": f"{exe},0",
         "InstallLocation": str(INSTALL_DIR), "UninstallString": f'"{exe}" --uninstall',
         "EstimatedSize": exe.stat().st_size // 1024, "NoModify": 1, "NoRepair": 1,
     }

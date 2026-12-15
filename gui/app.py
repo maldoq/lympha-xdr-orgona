@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from pathlib import Path
 
-from core.config import CONFIG_PATH, FROZEN, PROJECT_ROOT, empty_config, load_config
+from core.config import FROZEN, PROJECT_ROOT, config_path, empty_config, load_config
 from core import installer, updater
 from core.utils import ConfigError, is_admin
 from core.version import VERSION, VERSION_LABEL
@@ -38,6 +38,7 @@ from .page_journal import JournalPage
 from .page_machine import MachinePage
 from .page_memory import MemoryPage
 from .page_organizer import OrganizerPage
+from .rules_ui import open_rules
 from .updates import UpdateDialog, UpdateManager
 from .widgets import AlertBar, Badge, Toast, button, label, notice
 
@@ -51,7 +52,9 @@ NAV = [
 
 
 APP_NAME = "Lympha"
-APP_ID = "Orgona.Lympha"
+APP_ID = "Gestiona.Lympha"
+# Anciens emplacements des préférences (organisation, application), du plus récent au plus ancien.
+OLD_SETTINGS = (("Orgona", "Lympha"), ("objectif1", "objectif1"))
 
 
 def create_app(argv=None) -> QApplication:
@@ -64,7 +67,7 @@ def create_app(argv=None) -> QApplication:
     app.setApplicationName(APP_NAME)
     app.setApplicationDisplayName(APP_NAME)
     app.setApplicationVersion(VERSION)
-    app.setOrganizationName("Orgona")
+    app.setOrganizationName("Gestiona")
     app.setWindowIcon(QIcon(str(theme.ASSETS / "lympha.ico")))
     _migrate_settings()
     theme.apply(app, theme.preferred_mode())
@@ -72,13 +75,18 @@ def create_app(argv=None) -> QApplication:
 
 
 def _migrate_settings() -> None:
-    """Reprend les préférences enregistrées sous l'ancien nom du projet (thème, dernier nettoyage)."""
+    """Reprend les préférences enregistrées sous un ancien nom. L'original est gardé : si une mise à jour échoue,
+    la version précédente retrouve ses réglages."""
     settings = QSettings()
     if settings.allKeys():
         return
-    old = QSettings("objectif1", "objectif1")
-    for key in old.allKeys():
-        settings.setValue(key, old.value(key))
+    for organization, application in OLD_SETTINGS:
+        old = QSettings(organization, application)
+        old.setFallbacksEnabled(False)
+        if old.allKeys():
+            for key in old.allKeys():
+                settings.setValue(key, old.value(key))
+            return
 
 
 def brand_pixmap(size: int) -> QPixmap:
@@ -187,7 +195,7 @@ class MainWindow(QMainWindow):
         names.setSpacing(0)
         name = QLabel(APP_NAME)
         name.setObjectName("appName")
-        tag = QLabel(f"Orgona · {VERSION_LABEL}")
+        tag = QLabel(f"Gestiona · {VERSION_LABEL}")
         tag.setObjectName("appTag")
         names.addWidget(name)
         names.addWidget(tag)
@@ -338,12 +346,16 @@ class MainWindow(QMainWindow):
         self.toast_widget.show_message(message)
 
     def open_config(self) -> None:
-        try:
-            os.startfile(CONFIG_PATH)  # éditeur associé aux .toml
-        except OSError:
-            subprocess.Popen(["notepad.exe", str(CONFIG_PATH)])
+        open_rules(self)
 
-    def reload_config(self, initial: bool = False) -> None:
+    def open_config_file(self) -> None:
+        path = str(config_path())
+        try:
+            os.startfile(path)  # éditeur associé aux .toml
+        except OSError:
+            subprocess.Popen(["notepad.exe", path])
+
+    def reload_config(self, initial: bool = False, message: str = "Configuration rechargée.") -> None:
         if self.is_busy():
             return
         try:
@@ -356,7 +368,7 @@ class MainWindow(QMainWindow):
         for page in self.pages:
             page.apply_config()
         if not initial:
-            self.toast("Configuration rechargée.")
+            self.toast(message)
 
     # ------------------------------------------------------------------
     def is_busy(self) -> bool:

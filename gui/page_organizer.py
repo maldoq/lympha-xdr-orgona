@@ -7,10 +7,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit
 
-from core import executor, organizer
-from core.report import Kind
+from core import executor, organizer, rules_editor
+from core.report import Action, Kind
+from core.utils import ConfigError, path_key
 
 from . import theme
+from .classify_ui import ClassifyDialog
 from .common import DATA_ROLE, Item, fit_columns, make_table, short_path
 from .widgets import (
     EmptyOr,
@@ -21,12 +23,16 @@ from .widgets import (
     button,
     confirm,
     label,
+    notice,
 )
 
-CONVENTION = ("<b>Convention :</b> <code>ECOLE_NIVEAU_COURS_TYPE_titre</code> · par exemple "
-              "<code>UNIV_M1S1_SecuCloud_TP_Lab-01.docx</code> → "
-              "<code>School\\UNIV\\Master 1\\Semestre 1\\Sécurité du cloud\\TP</code>. "
-              "Aussi : <code>UNIV_M1S1_Admin_</code>, <code>PRO_</code>, <code>PERSO_</code>, <code>FAM_</code>.")
+HELP = ("<b>Pas besoin de renommer tes fichiers.</b> Clique sur un fichier non classé, puis sur « Ranger dans… » : "
+        "tu choisis le dossier, et Lympha peut retenir des mots du nom pour les prochains.")
+
+
+def _analyze(config, names, progress, log):
+    return (organizer.plan_organize(config, names, progress=progress, log=log),
+            rules_editor.list_folders(config["organizer"]))
 
 
 class OrganizerPage(Page):
@@ -37,6 +43,8 @@ class OrganizerPage(Page):
                                       "Rien n'est écrasé et tout est annulable.")
         self.main = main
         self.actions = []
+        self.folders: list[str] = []
+        self.manual: dict[str, Action] = {}  # destinations choisies à la main, par fichier
         self.chips = []
         self._populating = False
 
@@ -60,21 +68,26 @@ class OrganizerPage(Page):
         stats = QHBoxLayout()
         stats.setSpacing(14)
         self.stat_moves = StatCard("À ranger", "—", "Fichiers reconnus par une règle")
-        self.stat_unmatched = StatCard("Non classés", "—", "Restent en place, à renommer")
-        self.stat_rules = StatCard("Règles actives", "—", "Bouton « Modifier les règles »")
+        self.stat_unmatched = StatCard("Non classés", "—", "Bouton « Ranger dans… »")
+        self.stat_rules = StatCard("Règles actives", "—", "Bouton « Configurer »")
         for card in (self.stat_moves, self.stat_unmatched, self.stat_rules):
             stats.addWidget(card, 1)
         self.body.addLayout(stats)
 
-        # Bandeau convention
+        # Bandeau d'aide
         banner = QFrame()
         banner.setObjectName("banner")
         banner_layout = QHBoxLayout(banner)
         banner_layout.setContentsMargins(14, 10, 10, 10)
-        info = label(CONVENTION, wrap=True)
+        info = label(HELP, wrap=True)
         info.setTextFormat(Qt.TextFormat.RichText)
         banner_layout.addWidget(info, 1)
-        edit_rules = button("Modifier les règles", "ghost", glyph=theme.Glyph.SETTINGS)
+        self.btn_classify = button("Ranger dans…", glyph=theme.Glyph.FOLDER,
+                                   tooltip="Choisir le dossier des fichiers sélectionnés dans la liste")
+        self.btn_classify.clicked.connect(self.classify)
+        self.btn_classify.setEnabled(False)
+        banner_layout.addWidget(self.btn_classify)
+        edit_rules = button("Configurer", glyph=theme.Glyph.SETTINGS)
         edit_rules.clicked.connect(self.main.open_config)
         banner_layout.addWidget(edit_rules)
         self.body.addWidget(banner)
@@ -105,6 +118,8 @@ class OrganizerPage(Page):
         # Tableau
         self.table = make_table(self.COLS)
         self.table.itemChanged.connect(self._on_item_changed)
+        self.table.itemSelectionChanged.connect(self._update_classify_button)
+        self.table.itemDoubleClicked.connect(lambda _item: self.classify())
         self.empty = EmptyState(theme.Glyph.FOLDER, "Aucune analyse pour l'instant",
                                 "Choisis tes sources puis clique sur « Analyser » : tu verras où chaque fichier "
                                 "serait rangé avant que quoi que ce soit ne bouge.")
@@ -126,16 +141,21 @@ class OrganizerPage(Page):
             self.chips.append(chip)
             self.sources_row.addWidget(chip)
         self.sources_row.addStretch(1)
-        self.stat_rules.set(str(len(self.main.config["organizer"]["rule"])))
+        self._refresh_rule_count()
         self._clear()
+
+    def _refresh_rule_count(self) -> None:
+        self.stat_rules.set(str(sum(r.get("enabled", True) for r in self.main.config["organizer"]["rule"])))
 
     def _clear(self) -> None:
         self.actions = []
+        self.manual = {}
         self.table.setRowCount(0)
         self.view.show_content(False)
         self.stat_moves.set("—")
         self.stat_unmatched.set("—")
         self._update_apply_button()
+        self._update_classify_button()
 
     def set_busy(self, busy: bool) -> None:
         for w in (self.btn_analyze, self.btn_undo, *self.chips):
@@ -144,6 +164,7 @@ class OrganizerPage(Page):
             self.btn_apply.setEnabled(False)
         else:
             self._update_apply_button()
+        self._update_classify_button()
 
     # ------------------------------------------------------------------
     def analyze(self) -> None:
@@ -151,10 +172,15 @@ class OrganizerPage(Page):
         if not names:
             self.main.toast("Active au moins une source.")
             return
-        self.main.run_task(organizer.plan_organize, self._on_plan, self.main.config, names,
+        self.main.run_task(_analyze, self._on_plan, self.main.config, names,
                            _label="Analyse des fichiers…")
 
-    def _on_plan(self, actions) -> None:
+    def _on_plan(self, result) -> None:
+        actions, self.folders = result
+        self.manual = {}
+        self._show(actions)
+
+    def _show(self, actions, unchecked: frozenset[str] = frozenset()) -> None:
         self.actions = sorted(actions, key=lambda a: (a.kind is Kind.UNMATCHED, a.group, a.source.lower()))
         muted = QColor(theme.tokens()["muted"])
         t = self.table
@@ -170,7 +196,7 @@ class OrganizerPage(Page):
             if a.kind is Kind.MOVE:
                 moves += 1
                 first.setFlags(first.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                first.setCheckState(Qt.CheckState.Checked)
+                first.setCheckState(Qt.CheckState.Unchecked if a.source in unchecked else Qt.CheckState.Checked)
                 dest = Item(short_path(a.target))
                 dest.setToolTip(a.target)
                 rule = Item(a.reason)
@@ -185,10 +211,11 @@ class OrganizerPage(Page):
         t.setSortingEnabled(True)
         fit_columns(t, max_width=360)
         self._populating = False
+        self._update_classify_button()
 
         unmatched = len(self.actions) - moves
         self.stat_moves.set(str(moves), "Fichiers reconnus par une règle", "success" if moves else None)
-        self.stat_unmatched.set(str(unmatched), "Restent en place, à renommer", "warn" if unmatched else None)
+        self.stat_unmatched.set(str(unmatched), "Bouton « Ranger dans… »", "warn" if unmatched else None)
         self.filter.set_label(0, f"Tous  {len(self.actions)}")
         self.filter.set_label(1, f"À ranger  {moves}")
         self.filter.set_label(2, f"Non classés  {unmatched}")
@@ -223,6 +250,58 @@ class OrganizerPage(Page):
     def _on_item_changed(self, item) -> None:
         if not self._populating and item.column() == 0:
             self._update_apply_button()
+
+    # ------------------------------------------------------------------
+    def _selected(self) -> list[Action]:
+        rows = sorted({i.row() for i in self.table.selectedIndexes()})
+        return [self.actions[self.table.item(r, 0).data(DATA_ROLE)] for r in rows if not self.table.isRowHidden(r)]
+
+    def _update_classify_button(self) -> None:
+        # Pendant le remplissage du tableau, les lignes ne correspondent pas encore aux actions.
+        selected = [] if self._populating or not self.actions else self._selected()
+        self.btn_classify.setEnabled(bool(selected) and not self.main.is_busy())
+
+    def classify(self) -> None:
+        chosen = self._selected()
+        if not chosen or self.main.is_busy():
+            return
+        current = self.main.config["organizer"]
+        others = [a for a in self.actions if a not in chosen and a.source not in self.manual]
+        dialog = ClassifyDialog(self, current, chosen, others, self.folders)
+        if dialog.exec() == ClassifyDialog.DialogCode.Accepted:
+            self.apply_choice(chosen, dialog.folder, dialog.organizer)
+
+    def apply_choice(self, chosen: list[Action], folder: str, new_rules: dict | None) -> None:
+        """Change la destination prévue ; rien n'est déplacé avant « Ranger »."""
+        if new_rules is not None:
+            try:
+                rules_editor.save_organizer(new_rules, self.main.config["organizer"])
+            except ConfigError as exc:
+                notice(self, "Mots non enregistrés", str(exc))
+                return
+            self.main.config["organizer"] = new_rules
+            self._refresh_rule_count()
+        if path_key(folder) not in {path_key(f) for f in self.folders}:
+            self.folders.append(folder)
+        selected = {a.source for a in chosen}
+        unchecked = frozenset(a.source for a in self.actions if a.kind is Kind.MOVE) \
+            - {a.source for a in self._checked_moves()} - selected
+        for a in chosen:
+            self.manual[a.source] = Action(Kind.MOVE, a.source, os.path.join(folder, os.path.basename(a.source)),
+                                           size=a.size, group=a.group, reason="Choisi par toi")
+        updated = []
+        for a in self.actions:
+            if a.source in self.manual:
+                a = self.manual[a.source]
+                if path_key(a.source) == path_key(a.target):
+                    continue  # déjà dans ce dossier
+            elif new_rules is not None:
+                a = rules_editor.evaluate(new_rules, a)
+            if a is not None:
+                updated.append(a)
+        self._show(updated, unchecked)
+        self.main.toast(f"{len(chosen)} fichier(s) : destination choisie. Clique sur « Ranger » pour les déplacer."
+                        + (" Les mots sont retenus." if new_rules is not None else ""))
 
     def _checked_moves(self):
         selected = []

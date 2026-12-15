@@ -112,8 +112,9 @@ class ThreatDialog(QDialog):
         row = QHBoxLayout()
         trust_btn = button("Faire confiance", "ghost", tooltip="Ne plus signaler ce fichier, tant qu'il ne change pas")
         trust_btn.clicked.connect(lambda: self.done(self.TRUST))
-        trust_btn.setVisible(bool(path))
         row.addWidget(trust_btn)
+        if not path:
+            trust_btn.hide()
         row.addStretch(1)
         later = button("Plus tard")
         later.setDefault(True)

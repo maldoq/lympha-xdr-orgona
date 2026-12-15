@@ -1,6 +1,6 @@
 # Lympha
 
-Module de l'écosystème Orgona : nettoyage disque, analyse mémoire et rangement de fichiers pour Windows,
+Module de l'écosystème Gestiona : nettoyage disque, analyse mémoire et rangement de fichiers pour Windows,
 avec une interface PySide6. Logo et icônes dans `branding/` (régénérer avec `branding\build_icons.py`).
 Socle du futur EDR : le moteur (`core/`) n'a aucune dépendance à l'interface (`gui/`).
 
@@ -63,7 +63,14 @@ La clé privée reste sur le PC de l'éditeur, chiffrée par une phrase secrète
 - **Jamais de suppression d'un fichier non classé** : il reste en place et apparaît en gris.
 - Les jonctions et liens symboliques ne sont jamais suivis, et les dossiers racine (Documents, Bureau, `C:\`…) sont refusés comme cible de nettoyage.
 
-## Nomenclature
+## Ranger sans renommer
+
+Dans **Rangement**, sélectionne un ou plusieurs fichiers puis **Ranger dans…** : tu choisis le dossier, et tu peux
+retenir des mots du nom. Les prochains fichiers qui contiennent l'un de ces mots iront au même endroit. Les mots sont
+cherchés entiers, sans tenir compte des accents, des majuscules ni du pluriel (« TP » ne reconnaît pas « http »).
+Rien ne bouge avant « Ranger ».
+
+## Nomenclature (facultative)
 
 | Format | Exemple | Destination |
 |---|---|---|
@@ -76,9 +83,15 @@ La clé privée reste sur le PC de l'éditeur, chiffrée par une phrase secrète
 - `NIVEAU` = cycle (`L`, `M`, `D`) + année + `S` + semestre : `M1S1`, `L2S4`, `L3S5`.
 - `TYPE` ∈ `CM TD TP EXAM DEVOIR PROJET` → sous-dossiers `Cours TD TP Examens Devoirs Projets`.
 - Le fichier garde son nom complet une fois rangé.
-- Les codes (cours, organisations, catégories) sont traduits en noms de dossiers par les tables `map` de
-  [config/rules.toml](config/rules.toml). Un code inconnu devient le nom du dossier tel quel. Pour un nouveau cours,
-  ajoute une ligne dans `map.cours`.
+- Les codes (cours, organisations, catégories) sont traduits en noms de dossiers. Un code inconnu devient le nom du
+  dossier tel quel. Pour un nouveau cours : **Rangement › Configurer**, règle « Cours », « Ajouter une ligne ».
+
+## Configurer le rangement
+
+**Rangement › Configurer** permet de créer, modifier, ordonner ou mettre en pause les règles, de choisir les dossiers
+analysés et les fichiers ignorés, et d'essayer un nom de fichier sans rien déplacer. Le fichier précédent est copié dans
+`%LOCALAPPDATA%\Lympha\sauvegardes` à chaque enregistrement (les 10 derniers sont gardés). Seule la section
+`[organizer]` est réécrite, commentaires compris. Le reste (nettoyage, mémoire) se règle dans le fichier.
 - Nouveau dossier : en français, majuscule initiale, accents et espaces autorisés, pas de `_`, pas de date
   (sauf une année seule).
 
@@ -87,10 +100,10 @@ La clé privée reste sur le PC de l'éditeur, chiffrée par une phrase secrète
 ```
 core/       moteur : cleaner, memory, startup, machine, organizer, updater (mises à jour signées), installer (installation),
             threats (règles d'alerte), process_info (descriptions), quarantine (retrait réversible),
-            executor (exécution + annulation), config
+            executor (exécution + annulation), config, rules_editor (règles modifiées depuis l'interface)
 gui/        interface PySide6 : app (fenêtre + barre latérale), page_* (une par écran),
             widgets (cartes, badges, confirmations), theme (clair/sombre, icônes Segoe Fluent)
 config/     rules.toml : cibles de nettoyage, processus protégés, sources et règles de rangement
 tools/      release.py : clé de signature et publication des versions
-tests/      tests automatiques (mises à jour, raccourcis)
+tests/      tests automatiques (mises à jour, installation, raccourcis, règles)
 ```

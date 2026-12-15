@@ -190,6 +190,7 @@ class SegmentedControl(QFrame):
             self.group.addButton(btn, i)
             self.buttons.append(btn)
             layout.addWidget(btn)
+            self.set_label(i, text)
         self.buttons[0].setChecked(True)
         self.group.idClicked.connect(self.changed.emit)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)

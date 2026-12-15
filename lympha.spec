@@ -15,7 +15,7 @@ version = VSVersionInfo(
     ffi=FixedFileInfo(filevers=numbers, prodvers=numbers, flags=0x2 if CHANNEL else 0, mask=0x3F),
     kids=[
         StringFileInfo([StringTable("040C04B0", [
-            StringStruct("CompanyName", "Orgona"),
+            StringStruct("CompanyName", "Gestiona"),
             StringStruct("FileDescription", "Lympha"),
             StringStruct("FileVersion", VERSION_LABEL),
             StringStruct("InternalName", "Lympha"),

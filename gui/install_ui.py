@@ -58,13 +58,13 @@ class InstallDialog(QDialog):
         layout.addWidget(label(text, "muted", wrap=True))
         self.desktop = QCheckBox("Créer un raccourci sur le Bureau")
         self.desktop.setChecked(True)
-        self.desktop.setVisible(not self.newer)
         self.discard = QCheckBox(f"Mettre ce fichier à la corbeille ensuite ({Path(sys.executable).name})")
         self.discard.setToolTip(sys.executable)
         self.discard.setChecked(True)
         self.never = QCheckBox("Ne plus me le demander")
         for box in (self.desktop, self.discard, self.never):
             layout.addWidget(box)
+        self.desktop.setVisible(not self.newer)  # une fois dans la fenêtre, sinon la case s'ouvre à part
         self.status = label("", "small", wrap=True)
         self.status.hide()
         layout.addWidget(self.status)
@@ -152,7 +152,10 @@ def run_uninstall() -> int:
         return 1
     problems = installer.uninstall(remove_data)
     if remove_data:
+        from .app import OLD_SETTINGS
         QSettings().clear()
+        for names in OLD_SETTINGS:
+            QSettings(*names).clear()
     if problems:
         notice(None, "Désinstallation presque terminée", "À retirer à la main :\n" + "\n".join(problems))
     return 0

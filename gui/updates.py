@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QPlainTextEdit, Q
 from core import installer, updater
 from core.config import FROZEN
 from core.utils import format_size, noop
-from core.version import VERSION_LABEL
+from core.version import PROJECT_CODE, PROJECT_LABEL, VERSION_LABEL
 
 from . import theme
 from .common import Worker
@@ -130,6 +130,7 @@ class UpdateDialog(QDialog):
         layout.setContentsMargins(24, 22, 24, 20)
         layout.setSpacing(12)
         layout.addWidget(label(f"Lympha {VERSION_LABEL}", "section"))
+        layout.addWidget(label(f"Gestiona · {PROJECT_LABEL} ({PROJECT_CODE})", "small"))
         self.status = label("", "small", wrap=True)
         layout.addWidget(self.status)
         self.bar = QProgressBar()

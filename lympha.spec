@@ -7,7 +7,7 @@ from PyInstaller.utils.win32.versioninfo import (
 )
 
 sys.path.insert(0, SPECPATH)
-from core.version import CHANNEL, VERSION, VERSION_LABEL
+from core.version import CHANNEL, PROJECT_CODE, PROJECT_LABEL, VERSION, VERSION_LABEL
 
 numbers = tuple((int(n) for n in (VERSION.split(".") + ["0"] * 4)[:4]))
 name = "Lympha"  # nom fixe : les mises à jour remplacent ce fichier
@@ -17,6 +17,7 @@ version = VSVersionInfo(
         StringFileInfo([StringTable("040C04B0", [
             StringStruct("CompanyName", "Gestiona"),
             StringStruct("FileDescription", "Lympha"),
+            StringStruct("Comments", f"{PROJECT_LABEL} ({PROJECT_CODE})"),
             StringStruct("FileVersion", VERSION_LABEL),
             StringStruct("InternalName", "Lympha"),
             StringStruct("OriginalFilename", f"{name}.exe"),

@@ -41,6 +41,8 @@ QToolTip { background: $surface; color: $text; border: 1px solid $border; paddin
 QFrame#sidebar { background: $sidebar; border: none; border-right: 1px solid $border; }
 QLabel#appName { font-size: 15pt; font-weight: 700; }
 QLabel#appTag { color: $muted; font-size: 9pt; }
+QLabel#projectCode { color: $muted; border: 1px solid $border; border-radius: 6px; padding: 1px 6px;
+                     font-size: 8pt; font-weight: 600; }
 QPushButton#nav { text-align: left; padding: 9px 12px; border: none; border-radius: 8px;
                   background: transparent; color: $muted; font-weight: 500; }
 QPushButton#nav:hover { background: $hover; color: $text; }

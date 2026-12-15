@@ -28,7 +28,7 @@ from pathlib import Path
 from core.config import FROZEN, PROJECT_ROOT, config_path, empty_config, load_config
 from core import installer, updater
 from core.utils import ConfigError, is_admin
-from core.version import VERSION, VERSION_LABEL
+from core.version import PROJECT_CODE, PROJECT_LABEL, VERSION, VERSION_LABEL
 
 from . import theme
 from .common import Worker
@@ -197,7 +197,15 @@ class MainWindow(QMainWindow):
         name.setObjectName("appName")
         tag = QLabel(f"Gestiona · {VERSION_LABEL}")
         tag.setObjectName("appTag")
-        names.addWidget(name)
+        code = QLabel(PROJECT_CODE)
+        code.setObjectName("projectCode")
+        code.setToolTip(PROJECT_LABEL)
+        title = QHBoxLayout()
+        title.setSpacing(8)
+        title.addWidget(name)
+        title.addWidget(code, 0, Qt.AlignVCenter)
+        title.addStretch(1)
+        names.addLayout(title)
         names.addWidget(tag)
         brand.addLayout(names, 1)
         layout.addLayout(brand)

@@ -1,6 +1,8 @@
-# Lympha
+# Lympha · O1P2
 
-Module de l'écosystème Gestiona : nettoyage disque, analyse mémoire et rangement de fichiers pour Windows,
+**Objectif 01 · Projet 2** de l'écosystème Gestiona.
+
+Nettoyage disque, analyse mémoire et rangement de fichiers pour Windows,
 avec une interface PySide6. Logo et icônes dans `branding/` (régénérer avec `branding\build_icons.py`).
 Socle du futur EDR : le moteur (`core/`) n'a aucune dépendance à l'interface (`gui/`).
 

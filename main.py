@@ -11,7 +11,11 @@ def main() -> int:
 
     from gui.app import MainWindow, create_app
     app = create_app()
-    window = MainWindow(updated_token=args[1] if len(args) == 2 and args[0] == "--updated" else None)
+    if args == ["--uninstall"]:
+        from gui.install_ui import run_uninstall
+        return run_uninstall()
+    option = {args[0]: args[1]} if len(args) == 2 else {}
+    window = MainWindow(updated_token=option.get("--updated"), installed_from=option.get("--installed"))
     window.show()
     return app.exec()
 

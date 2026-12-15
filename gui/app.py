@@ -26,12 +26,13 @@ from PySide6.QtWidgets import (
 from pathlib import Path
 
 from core.config import CONFIG_PATH, FROZEN, PROJECT_ROOT, empty_config, load_config
-from core import updater
+from core import installer, updater
 from core.utils import ConfigError, is_admin
 from core.version import VERSION, VERSION_LABEL
 
 from . import theme
 from .common import Worker
+from .install_ui import InstallDialog, should_offer
 from .page_cleaner import CleanerPage
 from .page_journal import JournalPage
 from .page_machine import MachinePage
@@ -93,7 +94,7 @@ def brand_pixmap(size: int) -> QPixmap:
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, updated_token: str | None = None):
+    def __init__(self, updated_token: str | None = None, installed_from: str | None = None):
         super().__init__()
         self.setWindowTitle(APP_NAME)
         self.resize(1240, 800)
@@ -153,6 +154,18 @@ class MainWindow(QMainWindow):
         self.reload_config(initial=True)
         if updated_token:
             QTimer.singleShot(1500, lambda: self._confirm_update(updated_token))
+        else:
+            updater.cleanup()  # sinon l'ancienne version sert encore de secours : voir _confirm_update
+        if installer.is_installed():
+            try:
+                installer.register()
+            except OSError:
+                pass
+        elif should_offer():
+            QTimer.singleShot(3000 if updated_token else 600, self.offer_install)
+        if installed_from:
+            self.toast("Lympha est installé. Tu le retrouveras dans le menu Démarrer.")
+            self._discard(Path(installed_from), 15)
         self.updates.start()
 
     # ------------------------------------------------------------------
@@ -271,6 +284,15 @@ class MainWindow(QMainWindow):
         updater.mark(token, "healthy")
         self.log(f"Lympha a été mis à jour : version {VERSION_LABEL}.")
         self.toast(f"Lympha est à jour : version {VERSION_LABEL}.")
+        QTimer.singleShot(5000, updater.cleanup)  # le temps que l'installateur se ferme
+
+    def offer_install(self) -> None:
+        InstallDialog(self).exec()
+
+    def _discard(self, source: Path, attempts: int) -> None:
+        """Range l'exe téléchargé, dès que l'instance qui a fait l'installation est fermée."""
+        if not installer.discard_download(source) and attempts:
+            QTimer.singleShot(1000, lambda: self._discard(source, attempts - 1))
 
     def go_to(self, index: int) -> None:
         self.nav_buttons[index].setChecked(True)

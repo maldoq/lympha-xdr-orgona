@@ -33,6 +33,16 @@ Lympha cherche une nouvelle version sur GitHub une fois par jour au plus (désac
 s'installe sans clic. Chaque version est signée (Ed25519) : Lympha refuse un fichier modifié, mal signé ou plus ancien.
 Si la nouvelle version ne démarre pas, l'ancienne est remise en place.
 
+## Installation
+
+Au premier lancement, `Lympha.exe` propose de s'installer pour l'utilisateur courant, sans droits administrateur :
+
+- `%LOCALAPPDATA%\Programs\Lympha` : le programme ;
+- `%LOCALAPPDATA%\Lympha` : règles, journal, quarantaine et téléchargement des mises à jour ;
+- un raccourci dans le menu Démarrer, et sur le Bureau si la case est cochée.
+
+La désinstallation se fait dans Paramètres › Applications installées.
+
 ### Publier une version
 
 Une seule fois, sur un PC sain : `python tools/release.py keygen`, puis commiter `core/update_config.py`.
@@ -75,7 +85,7 @@ La clé privée reste sur le PC de l'éditeur, chiffrée par une phrase secrète
 ## Structure
 
 ```
-core/       moteur : cleaner, memory, startup, machine, organizer, updater (mises à jour signées),
+core/       moteur : cleaner, memory, startup, machine, organizer, updater (mises à jour signées), installer (installation),
             threats (règles d'alerte), process_info (descriptions), quarantine (retrait réversible),
             executor (exécution + annulation), config
 gui/        interface PySide6 : app (fenêtre + barre latérale), page_* (une par écran),

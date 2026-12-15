@@ -6,7 +6,7 @@ import time
 from PySide6.QtCore import QObject, QSettings, QTimer, Signal
 from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QPlainTextEdit, QProgressBar, QVBoxLayout
 
-from core import updater
+from core import installer, updater
 from core.config import FROZEN
 from core.utils import format_size, noop
 from core.version import VERSION_LABEL
@@ -48,8 +48,7 @@ class UpdateManager(QObject):
         return QSettings().value(AUTO_KEY, True, type=bool)
 
     def start(self) -> None:
-        """Au lancement : nettoie les restes, puis cherche une version si la dernière recherche date d'un jour."""
-        updater.cleanup()
+        """Au lancement : cherche une version si la dernière recherche date d'un jour."""
         last = float(QSettings().value(LAST_KEY, 0) or 0)
         if FROZEN and updater.configured() and self.auto() and not 0 <= time.time() - last < DAY:
             QTimer.singleShot(5000, lambda: self.check(silent=True))
@@ -81,11 +80,6 @@ class UpdateManager(QObject):
     def _restart(self) -> None:
         self.restarting.emit()  # ferme la fenêtre modale, sinon l'application ne se terminerait pas
         QTimer.singleShot(0, self.main.close)
-
-    def install_here(self) -> None:
-        self._run(updater.install, lambda _path: self._say(
-            "Lympha est installé. Ferme cette fenêtre et ouvre-le depuis le raccourci du Bureau.", "success"),
-            "Installation…")
 
     # ------------------------------------------------------------------
     def _run(self, fn, on_success, message: str, *args) -> None:
@@ -152,11 +146,11 @@ class UpdateDialog(QDialog):
 
         buttons = QHBoxLayout()
         self.btn_here = button("Installer sur ce PC", "ghost",
-                               tooltip="Copie Lympha dans un emplacement fixe et met à jour ses raccourcis")
+                               tooltip="Range Lympha dans son propre dossier et crée ses raccourcis")
         self.btn_check = button("Rechercher", glyph=theme.Glyph.REFRESH)
         self.btn_install = button("Installer et redémarrer", "primary")
         self.btn_close = button("Fermer")
-        self.btn_here.clicked.connect(manager.install_here)
+        self.btn_here.clicked.connect(self._install_here)
         self.btn_check.clicked.connect(lambda: manager.check())
         self.btn_install.clicked.connect(manager.install_update)
         self.btn_close.clicked.connect(self.reject)
@@ -185,12 +179,16 @@ class UpdateDialog(QDialog):
         self.notes.setVisible(bool(m.update and m.update.notes))
         if m.update:
             self.notes.setPlainText(m.update.notes)
-        self.btn_here.setVisible(FROZEN and not updater.is_installed())
+        self.btn_here.setVisible(FROZEN and not installer.is_installed())
         self.btn_install.setVisible(bool(m.update) and FROZEN)
         self.btn_check.setVisible(ready)
         for b in (self.btn_here, self.btn_check, self.btn_install, self.btn_close):
             b.setEnabled(not m.working)
         self.adjustSize()
+
+    def _install_here(self) -> None:
+        self.accept()
+        self.manager.main.offer_install()
 
     def reject(self) -> None:
         if not self.manager.working:  # ne pas fermer au milieu d'un remplacement

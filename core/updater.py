@@ -5,7 +5,7 @@ Confiance : GitHub n'est qu'un moyen de transport. Chaque version contient trois
 Rien n'est exécuté tant que la signature, la version, la taille et l'empreinte ne sont pas toutes correctes.
 
 Remplacement : un exe PyInstaller relit son propre fichier pendant qu'il tourne, il ne peut donc pas se remplacer
-lui-même. C'est la nouvelle version, lancée depuis Lympha.new.exe, qui s'installe à la place de l'ancienne ;
+lui-même. C'est la nouvelle version, lancée depuis le dossier de données (Lympha.new.exe), qui s'installe à la place de l'ancienne ;
 elle remet l'ancienne si la version installée ne démarre pas.
 """
 from __future__ import annotations
@@ -35,8 +35,8 @@ from .utils import Callback, noop
 from .version import TAG, VERSION
 
 EXE_NAME, MANIFEST_NAME, SIGNATURE_NAME = "Lympha.exe", "update.json", "update.json.sig"
-INSTALL_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Programs" / "Lympha"
 STATE_DIR = DATA_DIR / "update"
+STAGED = STATE_DIR / "Lympha.new.exe"  # jamais à côté de l'exe : il est parfois dans Téléchargements
 MAX_EXE_SIZE = 300 * 1024 * 1024
 MAX_TEXT_SIZE = 2 * 1024 * 1024
 START_TIMEOUT = 90  # secondes laissées à la nouvelle version pour démarrer
@@ -185,11 +185,12 @@ def _sha256(path: Path) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def download(update: Update, exe: Path | None = None, progress: Callback = noop, log: Callback = noop) -> Path:
-    """Télécharge à côté de l'exe actuel et vérifie taille + empreinte. Le fichier est effacé au moindre écart."""
-    target = _sibling(exe or current_exe(), "new")
+def download(update: Update, staged: Path | None = None, progress: Callback = noop, log: Callback = noop) -> Path:
+    """Télécharge dans le dossier de données et vérifie taille + empreinte. Le fichier est effacé au moindre écart."""
+    target = staged or STAGED
     digest, received = hashlib.sha256(), 0
     try:
+        target.parent.mkdir(parents=True, exist_ok=True)
         with _open(update.url) as response, open(target, "wb") as f:
             while chunk := response.read(256 * 1024):
                 received += len(chunk)
@@ -201,7 +202,7 @@ def download(update: Update, exe: Path | None = None, progress: Callback = noop,
         if received != update.size or digest.hexdigest() != update.sha256:
             raise UpdateError("Le fichier téléchargé ne correspond pas à la version signée. Il a été supprimé.")
     except PermissionError as exc:
-        raise UpdateError(f"Impossible d'écrire dans {target.parent}. Installe Lympha sur ce PC, puis réessaie.") from exc
+        raise UpdateError(f"Impossible d'écrire dans {target.parent}.") from exc
     except (OSError, http.client.HTTPException) as exc:
         target.unlink(missing_ok=True)
         raise UpdateError("Le téléchargement a été interrompu. Réessaie.") from exc
@@ -323,16 +324,16 @@ def _alert(message: str) -> int:
 
 
 def cleanup() -> None:
-    """Au démarrage : efface les restes d'une mise à jour. La version précédente (.old) est gardée en secours."""
-    if not FROZEN:
+    """Efface les restes d'une mise à jour réussie. À n'appeler qu'une fois la version en cours confirmée."""
+    if not FROZEN or current_exe().stem.endswith(".new"):
         return
     exe = current_exe()
-    if exe.stem.endswith(".new"):
-        return
-    try:
-        _sibling(exe, "new").unlink(missing_ok=True)
-    except OSError:
-        pass  # l'installateur se termine encore : ce sera pour le prochain démarrage
+    # « .new » à côté de l'exe : ancien emplacement de téléchargement (jusqu'à la 0.11).
+    for path in (STAGED, _sibling(exe, "new"), _sibling(exe, "old")):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass  # l'installateur se termine encore : ce sera pour le prochain passage
     if STATE_DIR.is_dir():
         for marker in STATE_DIR.iterdir():
             try:
@@ -340,45 +341,3 @@ def cleanup() -> None:
                     marker.unlink()
             except OSError:
                 pass
-
-
-# ----------------------------------------------------------------------
-# Installation sur ce PC
-# ----------------------------------------------------------------------
-def is_installed() -> bool:
-    return FROZEN and os.path.normcase(current_exe()) == os.path.normcase((INSTALL_DIR / EXE_NAME).resolve())
-
-
-_SHORTCUTS = r"""
-$ErrorActionPreference = 'Stop'; $shell = New-Object -ComObject WScript.Shell
-foreach ($folder in 'Desktop', 'Programs') {
-  $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath($folder)) 'Lympha.lnk'))
-  $link.TargetPath = $env:LYMPHA_TARGET; $link.Arguments = ''; $link.WorkingDirectory = Split-Path $env:LYMPHA_TARGET
-  $link.IconLocation = "$env:LYMPHA_TARGET,0"; $link.Save()
-}
-"""
-
-
-def install(progress: Callback = noop, log: Callback = noop) -> Path:
-    """Copie l'exe en cours à son emplacement fixe et pointe les raccourcis (Bureau, menu Démarrer) dessus."""
-    if not FROZEN:
-        raise UpdateError("L'installation n'est possible que depuis Lympha.exe.")
-    target = INSTALL_DIR / EXE_NAME
-    part = INSTALL_DIR / "Lympha.part"
-    try:
-        INSTALL_DIR.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(sys.executable, part)
-        os.replace(part, target)
-    except OSError as exc:
-        raise UpdateError("Impossible de copier Lympha. Ferme les autres fenêtres de Lympha, puis réessaie.") from exc
-    powershell = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
-                              r"System32\WindowsPowerShell\v1.0\powershell.exe")
-    try:
-        done = subprocess.run([powershell, "-NoProfile", "-NonInteractive", "-Command", _SHORTCUTS],
-                              env=dict(os.environ, LYMPHA_TARGET=str(target)), stdin=subprocess.DEVNULL,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
-                              creationflags=subprocess.CREATE_NO_WINDOW).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        done = False
-    log(f"Lympha installé dans {INSTALL_DIR}" + ("" if done else " (⚠ raccourcis non créés)"))
-    return target

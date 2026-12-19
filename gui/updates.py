@@ -79,7 +79,7 @@ class UpdateManager(QObject):
 
     def _restart(self) -> None:
         self.restarting.emit()  # ferme la fenêtre modale, sinon l'application ne se terminerait pas
-        QTimer.singleShot(0, self.main.close)
+        QTimer.singleShot(0, self.main.quit)
 
     # ------------------------------------------------------------------
     def _run(self, fn, on_success, message: str, *args) -> None:

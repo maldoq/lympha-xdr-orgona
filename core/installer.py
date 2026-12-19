@@ -12,14 +12,16 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import winreg
 from pathlib import Path
 
 import psutil
 from send2trash import send2trash
 
+from . import instance
 from .config import DATA_DIR, FROZEN
-from .startup import lnk_target
+from .startup import RUN_KEY, StartupEntry, executable_of, lnk_target, set_startup_enabled, startup_entries
 from .threats import norm
 from .utils import Callback, known_folders, noop
 from .version import VERSION_LABEL
@@ -119,6 +121,41 @@ def register() -> None:
 
 
 # ----------------------------------------------------------------------
+# Lancement discret avec Windows
+# ----------------------------------------------------------------------
+def is_autostart(entry: StartupEntry) -> bool:
+    return (entry.kind == "run" and entry.value_name == "Lympha" and not entry.machine_wide
+            and norm(executable_of(entry.command)) == norm(str(target_exe())))
+
+
+def autostart_enabled() -> bool:
+    """Tient compte d'une désactivation faite ailleurs (Gestionnaire des tâches, onglet Démarrage)."""
+    return any(is_autostart(e) and e.enabled for e in startup_entries())
+
+
+def set_autostart(on: bool) -> None:
+    """Inscrit la version installée au démarrage de la session, ou l'en retire."""
+    if on:
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.SetValueEx(key, "Lympha", 0, winreg.REG_SZ, f'"{target_exe()}" --background')
+        for entry in startup_entries():
+            if is_autostart(entry) and not entry.enabled:
+                set_startup_enabled(entry, True)
+    elif any(is_autostart(e) for e in startup_entries()):
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.DeleteValue(key, "Lympha")
+
+
+def quit_installed(timeout: float = 10) -> bool:
+    """Demande à la version installée, peut-être cachée près de l'horloge, de se fermer. True si elle est fermée."""
+    deadline = time.monotonic() + timeout
+    if others_running() and instance.send(instance.QUIT, target_exe()):
+        while others_running() and time.monotonic() < deadline:
+            time.sleep(0.3)
+    return not others_running()
+
+
+# ----------------------------------------------------------------------
 # Installation
 # ----------------------------------------------------------------------
 def install(desktop: bool = True, progress: Callback = noop, log: Callback = noop) -> Path:
@@ -126,6 +163,7 @@ def install(desktop: bool = True, progress: Callback = noop, log: Callback = noo
     if not FROZEN:
         raise InstallError("L'installation n'est possible que depuis Lympha.exe.")
     target, part = target_exe(), INSTALL_DIR / "Lympha.part"
+    quit_installed()
     try:
         INSTALL_DIR.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(sys.executable, part)
@@ -191,6 +229,10 @@ def uninstall(remove_data: bool = False) -> list[str]:
                 link.unlink()
         except OSError:
             problems.append(str(link))
+    try:
+        set_autostart(False)
+    except OSError:
+        problems.append("Lancement avec Windows")
     if remove_data and DATA_DIR.is_dir():
         try:
             send2trash(str(DATA_DIR))

@@ -14,9 +14,17 @@ def main() -> int:
     if args == ["--uninstall"]:
         from gui.install_ui import run_uninstall
         return run_uninstall()
+    from core import instance
     option = {args[0]: args[1]} if len(args) == 2 else {}
-    window = MainWindow(updated_token=option.get("--updated"), installed_from=option.get("--installed"))
-    window.show()
+    background = args == ["--background"]
+    owned = instance.Instance()
+    # Après une mise à jour, la nouvelle version doit démarrer quoi qu'il arrive : sinon l'ancienne est remise.
+    if not owned.acquire() and "--updated" not in option and (background or instance.send(instance.SHOW)):
+        return 0  # déjà ouvert : l'autre instance affiche sa fenêtre
+    window = MainWindow(updated_token=option.get("--updated"), installed_from=option.get("--installed"),
+                        owned=owned)
+    if not (background and window.tray.available):
+        window.show()
     return app.exec()
 
 

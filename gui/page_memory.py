@@ -17,11 +17,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core import executor, memory, process_info, quarantine, startup
+from core import executor, installer, memory, process_info, quarantine, startup
 from core.threats import RISK_CRITICAL, RISK_DANGER, RISK_WARN, norm
 from core.utils import format_size, is_admin
 
 from . import theme
+from .background_ui import BackgroundPanel
 from .common import DATA_ROLE, RIGHT, SORT_ROLE, Item, fit_columns, make_table, short_path
 from .threat_ui import RISK_TEXT, RISK_TONE, ThreatDialog, ThreatWatch, is_trusted, trust
 from .widgets import (
@@ -94,7 +95,7 @@ class MemoryPage(Page):
         # Barre d'outils
         toolbar = QHBoxLayout()
         toolbar.setSpacing(10)
-        self.segments = SegmentedControl(["Processus", "Démarrage"])
+        self.segments = SegmentedControl(["Processus", "Démarrage", "Arrière-plan"])
         self.segments.changed.connect(self._switch)
         toolbar.addWidget(self.segments)
         toolbar.addSpacing(6)
@@ -184,6 +185,8 @@ class MemoryPage(Page):
         self.stack = QStackedWidget()
         self.stack.addWidget(proc_page)
         self.stack.addWidget(start_page)
+        self.background = BackgroundPanel(main)
+        self.stack.addWidget(self.background)
         self.body.addWidget(self.stack, 1)
         self.hint = label("Clique sur un programme pour savoir à quoi il sert et ce qui se passe si tu le fermes. "
                           "Les processus système et protégés ne peuvent pas être fermés d'ici.", "small", wrap=True)
@@ -207,11 +210,13 @@ class MemoryPage(Page):
         self._update_restore()
 
     def shutdown(self) -> None:
+        self.background.shutdown()
         self._threat_watch.shutdown()
         self._watch.shutdown()
 
     # ------------------------------------------------------------------
     def apply_config(self) -> None:
+        self.background.restart()
         if self._loaded:
             self.refresh()
 
@@ -243,6 +248,8 @@ class MemoryPage(Page):
             w.setVisible(is_procs)
 
     def _update_gauges(self) -> None:
+        if self._loaded and not self.isVisible():
+            return
         m = memory.system_memory()
         self.ram.set_gauge(m["percent"], f"{format_size(m['used'])}",
                            f"sur {format_size(m['total'])} · {m['percent']:.0f} %")
@@ -359,7 +366,7 @@ class MemoryPage(Page):
         """Appelé quand le registre ou un dossier Démarrage change."""
         entries = startup.startup_entries()
         keys = {e.key for e in entries}
-        added = [e for e in entries if e.key not in self._known]
+        added = [e for e in entries if e.key not in self._known and not installer.is_autostart(e)]  # choisi dans Lympha
         removed = self._known - keys
         self._known = keys
         for e in added:
@@ -378,6 +385,7 @@ class MemoryPage(Page):
         state = lambda es: sorted((e.key, e.enabled, e.command, e.risk) for e in es)  # noqa: E731
         if state(entries) != state(self.startup):
             self._fill_startup(entries)
+        self.background.refresh_settings()
 
     # ------------------------------------------------------------------
     def _status_cell(self, index: int, editable: bool) -> QWidget:
@@ -524,18 +532,23 @@ class MemoryPage(Page):
             if g.exe.lower() not in self._announced and not self._dialog_open:
                 self._announced.add(g.exe.lower())
                 self.main.log(f"⚠ Programme suspect en cours d'exécution : {g.exe} ({'; '.join(g.risks)})")
-                QApplication.alert(self.main)
+                self._call_attention()
                 self._handle_process(g)
                 break
 
     def _announce_entry(self, entry: startup.StartupEntry) -> None:
         if self._dialog_open:
             return  # le bandeau rouge reste visible
-        QApplication.alert(self.main)
+        self._call_attention()
         if entry.key in self._removed:
             self.main.log(f"⚠ « {entry.name} » est revenu après sa suppression : un programme encore actif le recrée.")
             entry.risks.insert(0, "Revenu après sa suppression : un programme encore actif le recrée")
         self._handle_entry(entry)
+
+    def _call_attention(self) -> None:
+        if not self.main.isVisible():  # cachée près de l'horloge : l'alerte doit se voir
+            self.main.show_window()
+        QApplication.alert(self.main)
 
     def _ask(self, *args, **kwargs) -> int:
         self._dialog_open = True

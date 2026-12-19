@@ -65,6 +65,14 @@ La clé privée reste sur le PC de l'éditeur, chiffrée par une phrase secrète
 - **Jamais de suppression d'un fichier non classé** : il reste en place et apparaît en gris.
 - Les jonctions et liens symboliques ne sont jamais suivis, et les dossiers racine (Documents, Bureau, `C:\`…) sont refusés comme cible de nettoyage.
 
+## Arrière-plan
+
+- La croix garde Lympha près de l'horloge (réglable dans **Mémoire › Arrière-plan**). Clic droit › **Quitter** l'arrête.
+  `--background` le lance sans fenêtre, et relancer le raccourci réveille l'instance déjà ouverte.
+- **Me demander quand une application fermée continue de tourner** (désactivé par défaut) : Lympha attend 15 secondes sans
+  fenêtre et sans activité, puis pose la question. Sans réponse, rien n'est fermé. Windows, les programmes protégés et
+  les programmes partagés (Python, Java, terminaux…) ne sont jamais proposés.
+
 ## Ranger sans renommer
 
 Dans **Rangement**, sélectionne un ou plusieurs fichiers puis **Ranger dans…** : tu choisis le dossier, et tu peux
@@ -102,6 +110,7 @@ analysés et les fichiers ignorés, et d'essayer un nom de fichier sans rien dé
 ```
 core/       moteur : cleaner, memory, startup, machine, organizer, updater (mises à jour signées), installer (installation),
             threats (règles d'alerte), process_info (descriptions), quarantine (retrait réversible),
+            leftovers (applications fermées encore actives), instance (une seule fenêtre),
             executor (exécution + annulation), config, rules_editor (règles modifiées depuis l'interface)
 gui/        interface PySide6 : app (fenêtre + barre latérale), page_* (une par écran),
             widgets (cartes, badges, confirmations), theme (clair/sombre, icônes Segoe Fluent)

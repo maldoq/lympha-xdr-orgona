@@ -25,9 +25,10 @@ from .threats import RISK_CRITICAL, RISK_DANGER, RISK_NONE, RISK_WARN, norm as _
 HKCU, HKLM = winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE
 _VIEW = winreg.KEY_WOW64_64KEY  # toujours la vue 64 bits du registre, même depuis un Python 32 bits
 
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 _RUN_KEYS = [
-    (HKCU, r"Software\Microsoft\Windows\CurrentVersion\Run", "Registre (utilisateur)", "Run"),
-    (HKLM, r"Software\Microsoft\Windows\CurrentVersion\Run", "Registre (machine)", "Run"),
+    (HKCU, RUN_KEY, "Registre (utilisateur)", "Run"),
+    (HKLM, RUN_KEY, "Registre (machine)", "Run"),
     (HKLM, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", "Registre (machine, 32 bits)", "Run32"),
 ]
 _STARTUP_FOLDERS = [

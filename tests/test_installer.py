@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from core import installer, updater  # noqa: E402
+from core import installer, startup, updater  # noqa: E402
 from core.startup import lnk_target  # noqa: E402
 from core.version import VERSION_LABEL  # noqa: E402
 
@@ -71,6 +71,20 @@ class InstallerTest(unittest.TestCase):
         self.assertFalse(list(self.dir.rglob("*.lnk")))
         self.assertEqual(installer.installed_version(), "")
         self.assertTrue((self.dir / "data").exists())  # données gardées par défaut
+
+    def test_autostart(self):
+        run = r"Software\LymphaTest\Run"
+        runs = [(winreg.HKEY_CURRENT_USER, run, "Test", "LymphaTestRun")]
+        self.addCleanup(lambda: winreg.DeleteKey(winreg.HKEY_CURRENT_USER, run))
+        with mock.patch.object(installer, "RUN_KEY", run), mock.patch.object(startup, "_RUN_KEYS", runs):
+            self.assertFalse(installer.autostart_enabled())
+            installer.set_autostart(True)
+            self.assertTrue(installer.autostart_enabled())
+            entry = next(e for e in startup.startup_entries() if installer.is_autostart(e))
+            self.assertTrue(entry.command.endswith('Lympha.exe" --background'))
+            installer.set_autostart(False)
+            installer.set_autostart(False)  # déjà retiré : sans effet
+            self.assertFalse(installer.autostart_enabled())
 
     def test_without_desktop_shortcut(self):
         installer.install(desktop=False)

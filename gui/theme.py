@@ -40,6 +40,7 @@ QToolTip { background: $surface; color: $text; border: 1px solid $border; paddin
 /* ---- Barre latérale ---- */
 QFrame#sidebar { background: $sidebar; border: none; border-right: 1px solid $border; }
 QLabel#appName { font-size: 15pt; font-weight: 700; }
+QFrame#prompt { background: $surface; border: 1px solid $border_strong; border-radius: 12px; }
 QLabel#appTag { color: $muted; font-size: 9pt; }
 QLabel#projectCode { color: $muted; border: 1px solid $border; border-radius: 6px; padding: 1px 6px;
                      font-size: 8pt; font-weight: 600; }

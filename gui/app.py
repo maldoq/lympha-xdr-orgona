@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 from pathlib import Path
 
 from core.config import FROZEN, PROJECT_ROOT, config_path, empty_config, load_config
-from core import installer, updater
+from core import installer, instance, updater
 from core.utils import ConfigError, is_admin
 from core.version import PROJECT_CODE, PROJECT_LABEL, VERSION, VERSION_LABEL
 
@@ -39,6 +39,7 @@ from .page_machine import MachinePage
 from .page_memory import MemoryPage
 from .page_organizer import OrganizerPage
 from .rules_ui import open_rules
+from .tray import InstanceSignals, Tray
 from .updates import UpdateDialog, UpdateManager
 from .widgets import AlertBar, Badge, Toast, button, label, notice
 
@@ -68,6 +69,7 @@ def create_app(argv=None) -> QApplication:
     app.setApplicationDisplayName(APP_NAME)
     app.setApplicationVersion(VERSION)
     app.setOrganizationName("Gestiona")
+    app.setQuitOnLastWindowClosed(False)  # Lympha peut vivre près de l'horloge : voir MainWindow.quit
     app.setWindowIcon(QIcon(str(theme.ASSETS / "lympha.ico")))
     _migrate_settings()
     theme.apply(app, theme.preferred_mode())
@@ -102,7 +104,8 @@ def brand_pixmap(size: int) -> QPixmap:
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, updated_token: str | None = None, installed_from: str | None = None):
+    def __init__(self, updated_token: str | None = None, installed_from: str | None = None,
+                 owned: instance.Instance | None = None):
         super().__init__()
         self.setWindowTitle(APP_NAME)
         self.resize(1240, 800)
@@ -112,6 +115,10 @@ class MainWindow(QMainWindow):
         self._worker: Worker | None = None
         self._callback = None
         self._result = None
+        self._quitting = self._stopped = False
+        self.tray = Tray(self)
+        self.signals = InstanceSignals(self, owned or instance.Instance())
+        QApplication.instance().commitDataRequest.connect(self._on_session_end)
         self.updates = UpdateManager(self)
         self.updates.changed.connect(self._refresh_update_button)
 
@@ -131,6 +138,7 @@ class MainWindow(QMainWindow):
         self.journal_page = JournalPage(self)
         self.cleaner_page = CleanerPage(self)
         self.memory_page = MemoryPage(self)
+        self.background = self.memory_page.background
         self.organizer_page = OrganizerPage(self)
         self.machine_page = MachinePage(self)
         self.pages = [self.cleaner_page, self.memory_page, self.organizer_page, self.machine_page,
@@ -172,7 +180,7 @@ class MainWindow(QMainWindow):
         elif should_offer():
             QTimer.singleShot(3000 if updated_token else 600, self.offer_install)
         if installed_from:
-            self.toast("Lympha est installé. Tu le retrouveras dans le menu Démarrer.")
+            QTimer.singleShot(800, lambda: self.toast("Lympha est installé. Tu le retrouveras dans le menu Démarrer."))
             self._discard(Path(installed_from), 15)
         self.updates.start()
 
@@ -324,6 +332,7 @@ class MainWindow(QMainWindow):
         if self.is_busy():
             self.toast("Attends la fin de l'opération en cours.")
             return
+        self.signals.release()  # sinon la nouvelle instance se contenterait de réveiller celle-ci
         exe = Path(sys.executable)
         if FROZEN:
             # La nouvelle instance doit s'extraire elle-même, pas réutiliser le dossier de celle qui se ferme.
@@ -335,8 +344,9 @@ class MainWindow(QMainWindow):
             params, folder = f'"{PROJECT_ROOT / "main.py"}"', PROJECT_ROOT
         result = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(exe), params, str(folder), 1)
         if result > 32:
-            self.close()
+            self.quit()
         else:
+            self.signals.resume()
             self.toast("Relance annulée : Lympha reste en utilisateur standard.")
 
     def showEvent(self, event) -> None:
@@ -351,7 +361,10 @@ class MainWindow(QMainWindow):
             self.status_label.setText(last[-1])
 
     def toast(self, message: str) -> None:
-        self.toast_widget.show_message(message)
+        if self.isVisible() and not self.isMinimized():
+            self.toast_widget.show_message(message)
+        elif self.tray.available and not self._stopped:
+            self.tray.message(message)
 
     def open_config(self) -> None:
         open_rules(self)
@@ -429,13 +442,51 @@ class MainWindow(QMainWindow):
         for page in self.pages:
             page.set_busy(busy)
 
-    def closeEvent(self, event) -> None:
-        if self.is_busy():
-            self.toast("Une opération est en cours : attends qu'elle se termine avant de fermer.")
-            event.ignore()
+    def show_window(self) -> None:
+        """Ramène la fenêtre au premier plan, qu'elle soit cachée, réduite ou derrière une autre."""
+        if self.isMinimized():
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _working(self) -> bool:
+        """Une tâche à ne pas interrompre tourne-t-elle ? Une simple recherche de mise à jour n'en est pas une."""
+        return any(w.isRunning() and (w.parent() is not self.updates or self.updates.update)
+                   for w in self.findChildren(Worker))
+
+    def quit(self) -> None:
+        """Arrête vraiment Lympha (la croix peut seulement cacher la fenêtre)."""
+        if self._working():
+            self.show_window()
+            self.toast("Une opération est en cours : attends qu'elle se termine avant de quitter.")
             return
+        self._quitting = True
+        self._shutdown()
+        QApplication.quit()
+
+    def _on_session_end(self, _manager) -> None:
+        self._quitting = True  # Windows s'arrête : ne pas le retenir en se cachant
+
+    def closeEvent(self, event) -> None:
+        if not self._quitting:
+            event.ignore()
+            if self.tray.keeps():
+                self.hide()
+                self.tray.tell_once()
+            else:
+                QTimer.singleShot(0, self.quit)
+            return
+        self._shutdown()
+        super().closeEvent(event)
+
+    def _shutdown(self) -> None:
+        if self._stopped:
+            return
+        self._stopped = True
+        self.tray.hide()
+        self.signals.release()
         for page in self.pages:
             if hasattr(page, "shutdown"):
                 page.shutdown()
         self.updates.shutdown()
-        super().closeEvent(event)

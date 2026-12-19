@@ -121,7 +121,7 @@ class InstallDialog(QDialog):
             self.btn_later.setEnabled(True)
             return
         self.accept()
-        self.main.close()
+        self.main.quit()
 
     def _say(self, text: str, tone: str = "") -> None:
         self.status.setText(text)
@@ -141,7 +141,7 @@ def run_uninstall() -> int:
     if not installer.is_installed():
         notice(None, "Désinstallation impossible", "Cette copie de Lympha n'est pas celle qui est installée.")
         return 1
-    if installer.others_running():
+    if not installer.quit_installed():
         notice(None, "Lympha est ouvert", "Ferme Lympha, puis relance la désinstallation.")
         return 1
     accepted, remove_data = confirm_with_option(

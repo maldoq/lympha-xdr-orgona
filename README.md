@@ -65,6 +65,20 @@ La clé privée reste sur le PC de l'éditeur, chiffrée par une phrase secrète
 - **Jamais de suppression d'un fichier non classé** : il reste en place et apparaît en gris.
 - Les jonctions et liens symboliques ne sont jamais suivis, et les dossiers racine (Documents, Bureau, `C:\`…) sont refusés comme cible de nettoyage.
 
+## Sécurité
+
+Première partie de l'EDR. Lympha **prévient**, Microsoft Defender **protège** : il faut garder les deux.
+
+- **Defender** : exclusion ajoutée, protection coupée, virus détecté ou journal effacé (lu toutes les 20 secondes).
+- **Tâches planifiées, services et pilotes** : comparés toutes les 2 minutes à la lecture précédente.
+- **Programmes** : nom, emplacement et signature numérique, vérifiée sur le PC sans rien envoyer.
+
+Une alerte déclenche une notification Windows et reste dans **Sécurité › À traiter**. L'historique est gardé dans
+`%LOCALAPPDATA%\Lympha\securite.json`. Rien n'est retiré, désactivé ou mis en quarantaine sans clic.
+
+Limites : pas d'analyse du contenu des fichiers ni de pilote dans le noyau de Windows. Un malware administrateur peut donc
+arrêter Lympha ou lui échapper, et une action très rapide est vue après coup.
+
 ## Arrière-plan
 
 - La croix garde Lympha près de l'horloge (réglable dans **Mémoire › Arrière-plan**). Clic droit › **Quitter** l'arrête.
@@ -109,6 +123,8 @@ analysés et les fichiers ignorés, et d'essayer un nom de fichier sans rien dé
 
 ```
 core/       moteur : cleaner, memory, startup, machine, organizer, updater (mises à jour signées), installer (installation),
+            security (alertes et historique), defender (journal de Microsoft Defender),
+            persistence (tâches planifiées et services), signature (signature numérique),
             threats (règles d'alerte), process_info (descriptions), quarantine (retrait réversible),
             leftovers (applications fermées encore actives), instance (une seule fenêtre),
             executor (exécution + annulation), config, rules_editor (règles modifiées depuis l'interface)
@@ -116,5 +132,5 @@ gui/        interface PySide6 : app (fenêtre + barre latérale), page_* (une pa
             widgets (cartes, badges, confirmations), theme (clair/sombre, icônes Segoe Fluent)
 config/     rules.toml : cibles de nettoyage, processus protégés, sources et règles de rangement
 tools/      release.py : clé de signature et publication des versions
-tests/      tests automatiques (mises à jour, installation, raccourcis, règles)
+tests/      tests automatiques (sécurité, mises à jour, installation, raccourcis, règles)
 ```

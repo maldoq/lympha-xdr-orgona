@@ -20,7 +20,7 @@ from ctypes import wintypes
 from dataclasses import dataclass, field
 from typing import Callable
 
-from .threats import RISK_CRITICAL, RISK_DANGER, RISK_NONE, RISK_WARN, norm as _norm, path_risks
+from .threats import RISK_CRITICAL, RISK_DANGER, RISK_NONE, RISK_WARN, file_risks, norm as _norm
 
 HKCU, HKLM = winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE
 _VIEW = winreg.KEY_WOW64_64KEY  # toujours la vue 64 bits du registre, même depuis un Python 32 bits
@@ -292,7 +292,7 @@ def assess(entry: StartupEntry) -> StartupEntry:
     """Remplit entry.risks / entry.risk."""
     if entry.kind == "store":
         return entry
-    level, risks = path_risks(entry.target, entry.name, at_startup=True)
+    level, risks = file_risks(entry.target, entry.name, at_startup=True)
     target = os.path.expandvars(entry.target)
     if os.path.isabs(target) and not os.path.exists(target):
         risks.append("Le programme n'existe plus : cette entrée ne lance plus rien")

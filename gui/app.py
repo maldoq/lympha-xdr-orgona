@@ -38,6 +38,7 @@ from .page_journal import JournalPage
 from .page_machine import MachinePage
 from .page_memory import MemoryPage
 from .page_organizer import OrganizerPage
+from .page_security import SecurityPage
 from .rules_ui import open_rules
 from .tray import InstanceSignals, Tray
 from .updates import UpdateDialog, UpdateManager
@@ -46,6 +47,7 @@ from .widgets import AlertBar, Badge, Toast, button, label, notice
 NAV = [
     ("Nettoyage", theme.Glyph.CLEAN),
     ("Mémoire", theme.Glyph.MEMORY),
+    ("Sécurité", theme.Glyph.SHIELD),
     ("Rangement", theme.Glyph.FOLDER),
     ("Machine", theme.Glyph.MACHINE),
     ("Journal", theme.Glyph.JOURNAL),
@@ -111,7 +113,7 @@ class MainWindow(QMainWindow):
         self.resize(1240, 800)
         self.setMinimumSize(1060, 680)
         self.config = empty_config()
-        self._alert_text = ""
+        self._alerts: dict[QWidget, str] = {}  # texte de l'alerte de chaque page qui surveille le PC
         self._worker: Worker | None = None
         self._callback = None
         self._result = None
@@ -139,15 +141,16 @@ class MainWindow(QMainWindow):
         self.cleaner_page = CleanerPage(self)
         self.memory_page = MemoryPage(self)
         self.background = self.memory_page.background
+        self.security_page = SecurityPage(self)
         self.organizer_page = OrganizerPage(self)
         self.machine_page = MachinePage(self)
-        self.pages = [self.cleaner_page, self.memory_page, self.organizer_page, self.machine_page,
-                      self.journal_page]
+        self.pages = [self.cleaner_page, self.memory_page, self.security_page, self.organizer_page,
+                      self.machine_page, self.journal_page]
         self.stack = QStackedWidget()
         self.stack.setObjectName("pages")
         for page in self.pages:
             self.stack.addWidget(page)
-        # Alerte grave : visible sur toutes les pages (la page Mémoire a son propre bandeau, avec les actions).
+        # Alerte grave : visible sur toutes les pages sauf celle concernée, qui a déjà les actions.
         self.alert_bar = AlertBar()
         see = button("Voir", "danger")
         see.clicked.connect(self._show_threats)
@@ -158,8 +161,9 @@ class MainWindow(QMainWindow):
         holder.addWidget(self.alert_bar)
         content_layout.addWidget(self.alert_holder)
         self.stack.currentChanged.connect(self._refresh_alert)
-        self.memory_page.alert_changed.connect(self._set_alert)
-        self._set_alert(self.memory_page.alert_text())
+        for page in (self.memory_page, self.security_page):
+            page.alert_changed.connect(lambda text, p=page: self._set_alert(p, text))
+            self._set_alert(page, page.alert_text())
         content_layout.addWidget(self.stack, 1)
         content_layout.addWidget(self._build_status_strip())
         layout.addWidget(content, 1)
@@ -275,8 +279,9 @@ class MainWindow(QMainWindow):
 
     def _refresh_icons(self) -> None:
         t = theme.tokens()
-        for btn, (_text, glyph) in zip(self.nav_buttons, NAV):
-            alert = glyph == theme.Glyph.MEMORY and bool(self._alert_text)
+        warned = {self.pages.index(page) for page, text in self._alerts.items() if text}
+        for i, (btn, (_text, glyph)) in enumerate(zip(self.nav_buttons, NAV)):
+            alert = i in warned
             btn.setIcon(theme.icon(glyph, t["danger" if alert else "muted"], 18,
                                    checked_color=t["danger" if alert else "accent"]))
         self._refresh_update_button()
@@ -290,17 +295,30 @@ class MainWindow(QMainWindow):
         self.btn_update.setText("Mise à jour disponible" if available else "Mises à jour")
         self.btn_update.setIcon(theme.icon(theme.Glyph.UPDATE, theme.tokens()["accent" if available else "muted"], 18))
 
-    def _set_alert(self, text: str) -> None:
-        self._alert_text = text
-        self.alert_bar.set(text)
+    def _set_alert(self, page: QWidget, text: str) -> None:
+        self._alerts[page] = text
         self._refresh_alert()
         self._refresh_icons()
 
     def _refresh_alert(self) -> None:
-        self.alert_holder.setVisible(bool(self._alert_text) and self.stack.currentWidget() is not self.memory_page)
+        elsewhere = self._alert_elsewhere()
+        self.alert_bar.set(self._alerts[elsewhere] if elsewhere else "")
+        self.alert_holder.setVisible(elsewhere is not None)
+
+    def _alert_elsewhere(self) -> QWidget | None:
+        """Page à signaler : celle de l'alerte la plus grave, si elle n'est pas déjà affichée."""
+        pages = [p for p, text in self._alerts.items() if text and p is not self.stack.currentWidget()]
+        return min(pages, key=lambda p: not self._alerts[p].startswith("Alerte grave"), default=None)
 
     def _show_threats(self) -> None:
+        if self._alert_elsewhere() is self.security_page:
+            self.go_to(self.pages.index(self.security_page))
+            return
         self.memory_page.show_threats()  # avant l'affichage : la première ouverture analyse déjà d'elle-même
+        self.go_to(self.pages.index(self.memory_page))
+
+    def show_startup(self) -> None:
+        self.memory_page.show_startup()
         self.go_to(self.pages.index(self.memory_page))
 
     def _confirm_update(self, token: str) -> None:
@@ -365,6 +383,16 @@ class MainWindow(QMainWindow):
             self.toast_widget.show_message(message)
         elif self.tray.available and not self._stopped:
             self.tray.message(message)
+
+    def notify(self, page: QWidget, title: str, text: str, grave: bool = False) -> None:
+        """Alerte de sécurité : notification Windows même si la fenêtre est ouverte, car elle peut être derrière une autre."""
+        if self._stopped:
+            return
+        if self.tray.available:
+            self.tray.alert(title, text, grave, lambda: self.go_to(self.pages.index(page)))
+        else:
+            self.toast(f"{title} : {text}")
+        QApplication.alert(self)
 
     def open_config(self) -> None:
         open_rules(self)

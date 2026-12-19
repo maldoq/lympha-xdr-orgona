@@ -1,6 +1,6 @@
 """Niveaux de risque et indices communs aux programmes du démarrage et aux processus en cours.
 
-Ce n'est pas un antivirus : on ne regarde que le nom et l'emplacement, jamais le contenu du fichier.
+Ce n'est pas un antivirus : on regarde le nom, l'emplacement et la signature numérique, jamais le contenu du fichier.
 Les règles sont choisies pour ne presque jamais accuser un programme normal.
 """
 from __future__ import annotations
@@ -9,6 +9,8 @@ import ctypes
 import os
 import re
 from ctypes import wintypes
+
+from . import signature
 
 RISK_NONE, RISK_WARN, RISK_DANGER, RISK_CRITICAL = 0, 1, 2, 3
 
@@ -105,4 +107,65 @@ def path_risks(path: str, name: str = "", at_startup: bool = False) -> tuple[int
     if base in SYSTEM_NAMES and (in_temp or not target.startswith(system_dirs())):
         reasons.append(f"Porte le nom d'un programme Windows ({base}) sans être dans le dossier de Windows")
         level = RISK_CRITICAL
+    return level, reasons
+
+
+# ----------------------------------------------------------------------
+# Signature numérique
+# ----------------------------------------------------------------------
+def _hidden(target: str, at_startup: bool) -> bool:
+    """Dans un dossier de données, peu visible, où un programme sérieux est signé par son éditeur ?
+
+    Beaucoup d'outils honnêtes (Java de Minecraft, modules Python) sont rangés en profondeur dans Roaming :
+    on n'y signale que les fichiers posés juste en dessous, sauf s'ils se lancent tout seuls.
+    """
+    if target.startswith(_env("ProgramData", r"C:\ProgramData") + os.sep):
+        return True
+    roaming = _env("APPDATA", os.path.join(os.path.expanduser("~"), r"AppData\Roaming")) + os.sep
+    return target.startswith(roaming) and (at_startup or target[len(roaming):].count(os.sep) <= 1)
+
+
+def _installed_dirs() -> tuple[str, ...]:
+    """Écrire ici demande les droits administrateur."""
+    return tuple(_env(v, r"C:\Program Files") + os.sep for v in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"))
+
+
+def _close_names(a: str, b: str) -> bool:
+    """Une ou deux lettres ajoutées à la fin, ou une seule lettre de différence."""
+    if a.startswith(b) and len(a) - len(b) <= 2:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    short, long = sorted((a, b), key=len)
+    i = 0
+    while i < len(short) and short[i] == long[i]:
+        i += 1
+    return short[i + (len(a) == len(b)):] == long[i + 1:]
+
+
+def imitated_name(base: str) -> str:
+    """Programme Windows dont ce nom est une copie presque exacte (« runtimebrokera.exe »), ou ""."""
+    stem, ext = os.path.splitext(base.lower())
+    if ext != ".exe" or base.lower() in SYSTEM_NAMES:
+        return ""
+    return next((n for n in sorted(SYSTEM_NAMES) if len(n) >= 10 and _close_names(stem, n[:-4])), "")
+
+
+def file_risks(path: str, name: str = "", at_startup: bool = False) -> tuple[int, list[str]]:
+    """``path_risks`` complété par la signature. Plus lent la première fois : à éviter dans l'interface."""
+    level, reasons = path_risks(path, name, at_startup)
+    target = norm(path)
+    if not os.path.isabs(target) or target.startswith((*system_dirs(), *_installed_dirs())):
+        return level, reasons
+    like = imitated_name(os.path.basename(target))
+    hidden = _hidden(target, at_startup)
+    if (like or hidden or level) and signature.check(target) == signature.UNSIGNED:
+        if like:
+            reasons = [*reasons, f"Nom presque identique à celui d'un programme Windows ({like})"]
+            level = RISK_CRITICAL
+        if hidden:
+            reasons = [*reasons, "Programme sans signature caché dans un dossier de données"]
+            level = max(level, RISK_DANGER)
+        else:
+            reasons = [*reasons, "Aucune signature valide : impossible de savoir qui l'a créé"]
     return level, reasons

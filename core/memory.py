@@ -16,7 +16,7 @@ import psutil
 
 from .process_info import ProcessInfo, describe
 from .report import Action, Kind
-from .threats import RISK_DANGER, RISK_NONE, path_risks
+from .threats import RISK_DANGER, RISK_NONE, file_risks
 from .utils import Callback, is_admin, noop
 
 
@@ -133,7 +133,7 @@ def process_groups(protected: list[str] | tuple[str, ...] = ()) -> list[ProcessG
 
 @lru_cache(maxsize=4096)
 def _path_risks(exe: str) -> tuple[int, list[str]]:
-    return path_risks(exe)
+    return file_risks(exe)
 
 
 def running_threats() -> list[ProcessGroup]:

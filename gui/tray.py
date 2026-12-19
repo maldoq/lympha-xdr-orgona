@@ -32,7 +32,8 @@ class Tray(QObject):
         self.menu.aboutToShow.connect(self._refresh)
         self.icon.setContextMenu(self.menu)
         self.icon.activated.connect(self._activated)
-        self.icon.messageClicked.connect(main.show_window)
+        self.icon.messageClicked.connect(self._message_clicked)
+        self._on_click = None
         if self.available:
             self.icon.show()
 
@@ -63,7 +64,21 @@ class Tray(QObject):
             self.message("Lympha reste ouvert ici. Clique sur l'icône pour revenir, ou clic droit › Quitter.")
 
     def message(self, text: str) -> None:
+        self._on_click = None
         self.icon.showMessage("Lympha", text, QApplication.windowIcon(), 6000)
+
+    def alert(self, title: str, text: str, grave: bool, on_click) -> None:
+        """Notification Windows d'une alerte. ``on_click`` ouvre la page où décider."""
+        kind = QSystemTrayIcon.MessageIcon.Critical if grave else QSystemTrayIcon.MessageIcon.Warning
+        self._on_click = on_click
+        # Windows coupe les textes trop longs : 63 caractères pour le titre, 255 pour le message.
+        self.icon.showMessage(_cut(title, 63), _cut(text, 255), kind, 15000)
+
+    def _message_clicked(self) -> None:
+        action, self._on_click = self._on_click, None
+        self.main.show_window()
+        if action:
+            action()
 
     def hide(self) -> None:
         self.icon.hide()
@@ -84,6 +99,10 @@ class Tray(QObject):
             self.main.log(f"⚠ Lancement avec Windows : modification impossible ({exc}).")
             self.main.toast("Windows a refusé de modifier ce réglage.")
         self.changed.emit()
+
+
+def _cut(text: str, size: int) -> str:
+    return text if len(text) <= size else text[:size - 1] + "…"
 
 
 class InstanceSignals(QObject):

@@ -21,7 +21,7 @@ import psutil
 from . import startup
 from .config import JOURNAL_DIR
 from .startup import StartupEntry
-from .threats import RISK_DANGER, RISK_WARN, norm, path_risks, system_dirs
+from .threats import RISK_DANGER, RISK_WARN, file_risks, norm, system_dirs
 from .utils import Callback, is_reparse_point, noop
 
 QUARANTINE_DIR = JOURNAL_DIR.parent / "quarantine"
@@ -54,8 +54,8 @@ def can_isolate(path: str) -> bool:
         os.path.join(norm(os.environ.get("SystemRoot", r"C:\Windows")), "temp") + os.sep)
     if in_windows or any(p and target.startswith(p + os.sep) for p in installed):
         return False
-    return (path_risks(path, at_startup=True)[0] >= RISK_DANGER
-            and os.path.isfile(path) and not is_reparse_point(path))
+    return (os.path.isfile(path) and not is_reparse_point(path)
+            and file_risks(path, at_startup=True)[0] >= RISK_DANGER)
 
 
 # ----------------------------------------------------------------------

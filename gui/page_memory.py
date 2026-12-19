@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from core import executor, installer, memory, process_info, quarantine, startup
+from core.security import PROGRAM, STARTUP
 from core.threats import RISK_CRITICAL, RISK_DANGER, RISK_WARN, norm
 from core.utils import format_size, is_admin
 
@@ -240,6 +241,14 @@ class MemoryPage(Page):
         self._switch(index)
         if self._threats and self._loaded and not self.main.is_busy():
             self.refresh()
+
+    def show_startup(self) -> None:
+        self.segments.buttons[1].setChecked(True)
+        self._switch(1)
+
+    def isolate(self, path: str) -> None:
+        """Met ce programme en quarantaine, avec ses entrées de démarrage."""
+        self._remove([e for e in self.startup if norm(e.target) == norm(path) and quarantine.removable(e)], [path])
 
     def _switch(self, index: int) -> None:
         self.stack.setCurrentIndex(index)
@@ -532,6 +541,8 @@ class MemoryPage(Page):
             if g.exe.lower() not in self._announced and not self._dialog_open:
                 self._announced.add(g.exe.lower())
                 self.main.log(f"⚠ Programme suspect en cours d'exécution : {g.exe} ({'; '.join(g.risks)})")
+                self.main.security_page.security.report(PROGRAM, g.risk, f"Programme suspect : {g.name}", g.risks, g.exe)
+                self._notify(f"Programme suspect en cours d'exécution : {g.name}", g.risk)
                 self._call_attention()
                 self._handle_process(g)
                 break
@@ -539,11 +550,19 @@ class MemoryPage(Page):
     def _announce_entry(self, entry: startup.StartupEntry) -> None:
         if self._dialog_open:
             return  # le bandeau rouge reste visible
+        self.main.security_page.security.report(STARTUP, self._risk(entry), f"Nouvelle entrée au démarrage : {entry.name}",
+                                                entry.risks, entry.target or entry.command)
+        self._notify(f"Nouveau programme suspect au démarrage : {entry.name}", self._risk(entry))
         self._call_attention()
         if entry.key in self._removed:
             self.main.log(f"⚠ « {entry.name} » est revenu après sa suppression : un programme encore actif le recrée.")
             entry.risks.insert(0, "Revenu après sa suppression : un programme encore actif le recrée")
         self._handle_entry(entry)
+
+    def _notify(self, text: str, risk: int) -> None:
+        grave = risk >= RISK_CRITICAL
+        self.main.notify(self, "Lympha : alerte grave" if grave else "Lympha : alerte de sécurité",
+                         f"{text[:150]}. Clique ici pour décider.", grave)
 
     def _call_attention(self) -> None:
         if not self.main.isVisible():  # cachée près de l'horloge : l'alerte doit se voir
@@ -573,8 +592,7 @@ class MemoryPage(Page):
         if answer == ThreatDialog.TRUST:
             self._trust(group.exe)
         elif answer == ThreatDialog.REMOVE:
-            linked = [e for e in self.startup if norm(e.target) == norm(group.exe) and quarantine.removable(e)]
-            self._remove(linked, [group.exe])
+            self.isolate(group.exe)
 
     def _handle_selected_threat(self) -> None:
         selected = self._selected_groups()

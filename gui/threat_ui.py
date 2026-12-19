@@ -106,7 +106,7 @@ class ThreatDialog(QDialog):
             else:
                 what = "« Supprimer » retire l'entrée du démarrage."
             layout.addWidget(self._plain(what + " C'est réversible.", "small"))
-        layout.addWidget(self._plain("Lympha juge le nom et l'emplacement, pas le contenu du fichier. En cas de doute, "
+        layout.addWidget(self._plain("Lympha juge le nom, l'emplacement et la signature, pas le contenu du fichier. En cas de doute, "
                                      "lance une analyse hors connexion avec Microsoft Defender.", "small"))
         layout.addSpacing(6)
         row = QHBoxLayout()

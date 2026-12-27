@@ -384,15 +384,22 @@ class MainWindow(QMainWindow):
         elif self.tray.available and not self._stopped:
             self.tray.message(message)
 
-    def notify(self, page: QWidget, title: str, text: str, grave: bool = False) -> None:
-        """Alerte de sécurité : notification Windows même si la fenêtre est ouverte, car elle peut être derrière une autre."""
+    def notify(self, page: QWidget, title: str, text: str, grave: bool | None = False, then=None) -> None:
+        """Alerte de sécurité : notification Windows même si la fenêtre est ouverte, car elle peut être derrière une autre.
+
+        ``grave`` : None pour une simple information. ``then`` : appelé après l'ouverture de la page."""
         if self._stopped:
             return
         if self.tray.available:
-            self.tray.alert(title, text, grave, lambda: self.go_to(self.pages.index(page)))
+            def opened() -> None:
+                self.go_to(self.pages.index(page))
+                if then:
+                    then()
+            self.tray.alert(title, text, grave, opened)
         else:
             self.toast(f"{title} : {text}")
-        QApplication.alert(self)
+        if grave is not None:
+            QApplication.alert(self)
 
     def open_config(self) -> None:
         open_rules(self)

@@ -79,6 +79,20 @@ Une alerte déclenche une notification Windows et reste dans **Sécurité › À
 Limites : pas d'analyse du contenu des fichiers ni de pilote dans le noyau de Windows. Un malware administrateur peut donc
 arrêter Lympha ou lui échapper, et une action très rapide est vue après coup.
 
+## USB
+
+**Sécurité › USB** liste les appareils USB, y compris ceux intégrés au PC, et garde l'historique des branchements.
+
+- **Verrou USB** : désactive les pilotes de stockage USB et interdit d'en installer un nouveau (règle `DenyDeviceIDs`).
+  Une clé branchée reste inaccessible, même quand Lympha est fermé. « Autoriser cette fois » vaut jusqu'à son débranchement.
+- **Bloquer cet appareil** : clé, caméra, Bluetooth, téléphone… Lympha explique d'abord ce qui ne marchera plus, et refuse
+  de couper le dernier clavier ou la dernière souris.
+- Un nouveau clavier USB, un verrou retiré ou un appareil bloqué qui remarche déclenchent une alerte.
+
+Chaque changement demande l'accord administrateur. Limites : une clé piégée qui se présente comme un clavier n'est pas
+bloquée, seulement signalée ; l'identité d'un appareil peut être copiée ; quand une clé est autorisée, une autre branchée
+en même temps peut passer. Le blocage d'une clé jamais vue n'a pas été vérifié sur Windows Famille.
+
 ## Arrière-plan
 
 - La croix garde Lympha près de l'horloge (réglable dans **Mémoire › Arrière-plan**). Clic droit › **Quitter** l'arrête.
@@ -125,6 +139,7 @@ analysés et les fichiers ignorés, et d'essayer un nom de fichier sans rien dé
 core/       moteur : cleaner, memory, startup, machine, organizer, updater (mises à jour signées), installer (installation),
             security (alertes et historique), defender (journal de Microsoft Defender),
             persistence (tâches planifiées et services), signature (signature numérique),
+            usb (appareils, verrou et blocage),
             threats (règles d'alerte), process_info (descriptions), quarantine (retrait réversible),
             leftovers (applications fermées encore actives), instance (une seule fenêtre),
             executor (exécution + annulation), config, rules_editor (règles modifiées depuis l'interface)
@@ -132,5 +147,5 @@ gui/        interface PySide6 : app (fenêtre + barre latérale), page_* (une pa
             widgets (cartes, badges, confirmations), theme (clair/sombre, icônes Segoe Fluent)
 config/     rules.toml : cibles de nettoyage, processus protégés, sources et règles de rangement
 tools/      release.py : clé de signature et publication des versions
-tests/      tests automatiques (sécurité, mises à jour, installation, raccourcis, règles)
+tests/      tests automatiques (sécurité, USB, mises à jour, installation, raccourcis, règles)
 ```

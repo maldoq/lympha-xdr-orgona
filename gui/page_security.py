@@ -7,21 +7,22 @@ from datetime import datetime
 
 from PySide6.QtCore import QThread, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
 
-from core import defender, persistence, quarantine
+from core import defender, persistence, quarantine, usb
 from core.security import (
-    ADVICE, EXCLUSION, JOURNAL, OFF, PROGRAM, SERVICE, STARTUP, TASK, VIRUS, Security, remove_exclusions)
+    ADVICE, EXCLUSION, JOURNAL, OFF, PROGRAM, SERVICE, STARTUP, TASK, USB, VIRUS, Security, remove_exclusions)
 from core.threats import RISK_CRITICAL, RISK_DANGER, RISK_NONE, RISK_WARN
 
 from . import theme
 from .common import DATA_ROLE, Item, make_table
+from .usb_ui import UsbPanel
 from .widgets import Badge, Card, EmptyOr, EmptyState, Page, SegmentedControl, StatCard, TextDelegate, button, confirm, label
 
 LEVEL_TEXT = {RISK_CRITICAL: "Grave", RISK_DANGER: "Suspect", RISK_WARN: "À vérifier", RISK_NONE: "Information"}
 LEVEL_TONE = {RISK_CRITICAL: "danger", RISK_DANGER: "danger", RISK_WARN: "warn"}
 SOURCE = {EXCLUSION: "Defender", OFF: "Defender", VIRUS: "Defender", JOURNAL: "Defender", TASK: "Tâche planifiée",
-          SERVICE: "Service", PROGRAM: "Programme actif", STARTUP: "Démarrage"}
+          SERVICE: "Service", PROGRAM: "Programme actif", STARTUP: "Démarrage", USB: "USB"}
 
 
 class SecurityWatch(QThread):
@@ -92,8 +93,8 @@ class SecurityPage(Page):
         self.body.addLayout(cards)
 
         toolbar = QHBoxLayout()
-        self.segments = SegmentedControl(["À traiter", "Historique"])
-        self.segments.changed.connect(lambda _i: self._fill())
+        self.segments = SegmentedControl(["À traiter", "Historique", "USB"])
+        self.segments.changed.connect(self._switch)
         toolbar.addWidget(self.segments)
         toolbar.addStretch(1)
         self.btn_all_seen = button("Tout classer", "ghost", tooltip="Ces alertes restent dans l'historique")
@@ -114,11 +115,22 @@ class SecurityPage(Page):
             self.table.setColumnWidth(col, width)
         self.empty = EmptyState(theme.Glyph.SHIELD, "Première vérification…", "Lympha lit le journal de Defender.")
         self.view = EmptyOr(self.empty, self.table)
-        self.body.addWidget(self.view, 1)
-        self.body.addWidget(self._build_details())
-        self.body.addWidget(label(
+        alerts = QWidget()
+        column = QVBoxLayout(alerts)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(14)
+        column.addWidget(self.view, 1)
+        column.addWidget(self._build_details())
+        column.addWidget(label(
             "Lympha ne lit pas le contenu des fichiers et peut se tromper. Une page vide ne garantit pas que le PC est sain : "
             "un malware avec les droits administrateur peut se cacher de Lympha.", "small", wrap=True))
+
+        self.usb = UsbPanel(main)
+        self.usb.noticed.connect(self._on_usb)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(alerts)
+        self.stack.addWidget(self.usb)
+        self.body.addWidget(self.stack, 1)
 
         self.watch = SecurityWatch(self, self.security)
         self.watch.polled.connect(self._on_polled)
@@ -159,6 +171,7 @@ class SecurityPage(Page):
     # Surveillance
     # ------------------------------------------------------------------
     def shutdown(self) -> None:
+        self.usb.shutdown()
         self.watch.shutdown()
 
     def apply_config(self) -> None:
@@ -184,6 +197,28 @@ class SecurityPage(Page):
         grave = worst["level"] >= RISK_CRITICAL
         self.main.notify(self, "Lympha : alerte grave" if grave else "Lympha : alerte de sécurité",
                          f"{_cut(worst['title'], 130)}.{more} Clique ici pour décider.", grave)
+
+    def _on_usb(self, item: usb.Notice) -> None:
+        # Une clé connue qui marche n'encombre pas l'historique : l'onglet USB compte déjà ses branchements.
+        blocked = item.text.startswith("Bloqué")
+        if item.alert or item.level or blocked:
+            self.security.add(USB, item.level, item.title, item.details, ref=item.key, key=item.key if item.alert else "")
+            self.security.save()
+            self._refresh()
+        self.main.log(f"{'⚠ ' if item.alert else ''}USB : {item.title}. {item.text}")
+        if item.alert or item.level or blocked or self.usb.telling():
+            self.main.notify(self, "Lympha : alerte USB" if item.alert else "Lympha : USB", f"{_cut(item.title, 110)}. {item.text}",
+                             False if item.alert else None, lambda: self.show_usb(item.key))
+
+    def show_usb(self, key: str = "") -> None:
+        self.segments.buttons[2].setChecked(True)
+        self._switch(2)
+        self.usb.select(key.rpartition(":")[2])
+
+    def _switch(self, index: int) -> None:
+        self.stack.setCurrentIndex(int(index == 2))
+        if index != 2:
+            self._fill()
 
     # ------------------------------------------------------------------
     # Affichage
@@ -285,7 +320,7 @@ class SecurityPage(Page):
         fix = {EXCLUSION: "Retirer ces exclusions…" if self.security.active_exclusions(event) else "",
                TASK: "Désactiver la tâche…", SERVICE: "Désactiver le service…", STARTUP: "Voir le démarrage",
                OFF: "Ouvrir Sécurité Windows", VIRUS: "Ouvrir Sécurité Windows",
-               JOURNAL: "Ouvrir Sécurité Windows"}.get(kind, "")
+               JOURNAL: "Ouvrir Sécurité Windows", USB: "Voir l'appareil"}.get(kind, "")
         self.btn_fix.setText(fix)
         self.btn_fix.setVisible(bool(fix) and (open_ or kind == EXCLUSION))
         self.btn_quarantine.setVisible(kind in (TASK, SERVICE, PROGRAM) and event["level"] >= RISK_DANGER
@@ -319,6 +354,8 @@ class SecurityPage(Page):
             self._remove_exclusions(event)
         elif event["kind"] in (TASK, SERVICE):
             self._disable(event)
+        elif event["kind"] == USB:
+            self.show_usb(event["ref"])
         elif event["kind"] == STARTUP:
             self.main.show_startup()
         else:

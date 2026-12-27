@@ -7,13 +7,13 @@ from pathlib import Path
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QVBoxLayout
 
-from core import installer, updater
+from core import installer, updater, usb
 from core.config import FROZEN
 from core.version import TAG, VERSION_LABEL
 
 from . import theme
 from .common import Worker
-from .widgets import button, confirm_with_option, label, notice, set_prop
+from .widgets import button, confirm, confirm_with_option, label, notice, set_prop
 
 ASK_KEY = "install/ask"
 
@@ -151,6 +151,11 @@ def run_uninstall() -> int:
     if not accepted:
         return 1
     problems = installer.uninstall(remove_data)
+    if usb.is_locked() and confirm(
+            None, "Le verrou USB est encore actif", "Sans Lympha, les clés USB resteraient bloquées sur ce PC. "
+            "Windows va demander l'accord administrateur pour le retirer.", None, "Retirer le verrou",
+            cancel_text="Garder le verrou"):
+        usb.unlock()
     if remove_data:
         from .app import OLD_SETTINGS
         QSettings().clear()

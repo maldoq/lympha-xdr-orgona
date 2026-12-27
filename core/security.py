@@ -14,8 +14,8 @@ from . import defender, persistence
 from .config import DATA_DIR
 from .threats import RISK_CRITICAL, RISK_DANGER, RISK_NONE, RISK_WARN
 
-EXCLUSION, OFF, VIRUS, TASK, SERVICE, PROGRAM, STARTUP, JOURNAL = (
-    "exclusion", "off", "virus", "task", "service", "program", "startup", "journal")
+EXCLUSION, OFF, VIRUS, TASK, SERVICE, PROGRAM, STARTUP, JOURNAL, USB = (
+    "exclusion", "off", "virus", "task", "service", "program", "startup", "journal", "usb")
 KEEP = 500           # événements gardés
 GROUP = 300          # secondes : des exclusions ajoutées ensemble forment une seule alerte
 FRESH = 24 * 3600    # au premier lancement, les événements plus anciens sont classés comme déjà vus
@@ -32,6 +32,7 @@ ADVICE = {
              "réactiver dans les Services de Windows.",
     PROGRAM: "Si tu ne reconnais pas ce programme, mets-le en quarantaine, puis lance une analyse avec Microsoft Defender.",
     STARTUP: "Ouvre Mémoire › Démarrage pour retirer cette entrée ou lui faire confiance.",
+    USB: "Si tu as branché cet appareil toi-même, clique sur « C'est normal ». Sinon, débranche-le.",
     JOURNAL: "Un programme administrateur a pu l'effacer pour cacher ses traces. Lance une analyse complète si ce n'est pas toi.",
 }
 

@@ -67,9 +67,10 @@ class Tray(QObject):
         self._on_click = None
         self.icon.showMessage("Lympha", text, QApplication.windowIcon(), 6000)
 
-    def alert(self, title: str, text: str, grave: bool, on_click) -> None:
+    def alert(self, title: str, text: str, grave: bool | None, on_click) -> None:
         """Notification Windows d'une alerte. ``on_click`` ouvre la page où décider."""
-        kind = QSystemTrayIcon.MessageIcon.Critical if grave else QSystemTrayIcon.MessageIcon.Warning
+        icons = QSystemTrayIcon.MessageIcon
+        kind = icons.Information if grave is None else icons.Critical if grave else icons.Warning
         self._on_click = on_click
         # Windows coupe les textes trop longs : 63 caractères pour le titre, 255 pour le message.
         self.icon.showMessage(_cut(title, 63), _cut(text, 255), kind, 15000)

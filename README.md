@@ -50,7 +50,7 @@ La désinstallation se fait dans Paramètres › Applications installées.
 Une seule fois, sur un PC sain : `python tools/release.py keygen`, puis commiter `core/update_config.py`.
 Il faut aussi [GitHub CLI](https://cli.github.com) connecté (`gh auth login`).
 
-1. Changer `VERSION` dans `core/version.py`, commiter et pousser.
+1. Changer `VERSION` dans `core/version.py`, ajouter ses notes en tête de `core/changelog.py`, commiter et pousser.
 2. Créer et pousser le tag, par exemple `git tag v0.10.0-beta` puis `git push origin v0.10.0-beta`.
 3. GitHub teste le code, construit l'exe et prépare un brouillon (onglet Actions).
 4. `python tools/release.py publish v0.10.0-beta` : compare l'empreinte, signe et publie.

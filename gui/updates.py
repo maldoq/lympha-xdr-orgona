@@ -148,14 +148,17 @@ class UpdateDialog(QDialog):
         buttons = QHBoxLayout()
         self.btn_here = button("Installer sur ce PC", "ghost",
                                tooltip="Range Lympha dans son propre dossier et crée ses raccourcis")
+        self.btn_versions = button("Notes de version", "ghost")
         self.btn_check = button("Rechercher", glyph=theme.Glyph.REFRESH)
         self.btn_install = button("Installer et redémarrer", "primary")
         self.btn_close = button("Fermer")
         self.btn_here.clicked.connect(self._install_here)
+        self.btn_versions.clicked.connect(self._show_versions)
         self.btn_check.clicked.connect(lambda: manager.check())
         self.btn_install.clicked.connect(manager.install_update)
         self.btn_close.clicked.connect(self.reject)
         buttons.addWidget(self.btn_here)
+        buttons.addWidget(self.btn_versions)
         buttons.addStretch(1)
         for b in (self.btn_close, self.btn_check, self.btn_install):
             buttons.addWidget(b)
@@ -183,9 +186,13 @@ class UpdateDialog(QDialog):
         self.btn_here.setVisible(FROZEN and not installer.is_installed())
         self.btn_install.setVisible(bool(m.update) and FROZEN)
         self.btn_check.setVisible(ready)
-        for b in (self.btn_here, self.btn_check, self.btn_install, self.btn_close):
+        for b in (self.btn_here, self.btn_versions, self.btn_check, self.btn_install, self.btn_close):
             b.setEnabled(not m.working)
         self.adjustSize()
+
+    def _show_versions(self) -> None:
+        self.accept()
+        self.manager.main.show_versions()
 
     def _install_here(self) -> None:
         self.accept()

@@ -39,6 +39,7 @@ from .page_machine import MachinePage
 from .page_memory import MemoryPage
 from .page_organizer import OrganizerPage
 from .page_security import SecurityPage
+from .page_versions import VersionsPage
 from .rules_ui import open_rules
 from .tray import InstanceSignals, Tray
 from .updates import UpdateDialog, UpdateManager
@@ -51,6 +52,7 @@ NAV = [
     ("Rangement", theme.Glyph.FOLDER),
     ("Machine", theme.Glyph.MACHINE),
     ("Journal", theme.Glyph.JOURNAL),
+    ("Notes de version", theme.Glyph.NOTES),  # placée en bas de la barre latérale, près des mises à jour
 ]
 
 
@@ -144,8 +146,9 @@ class MainWindow(QMainWindow):
         self.security_page = SecurityPage(self)
         self.organizer_page = OrganizerPage(self)
         self.machine_page = MachinePage(self)
+        self.versions_page = VersionsPage(self)
         self.pages = [self.cleaner_page, self.memory_page, self.security_page, self.organizer_page,
-                      self.machine_page, self.journal_page]
+                      self.machine_page, self.journal_page, self.versions_page]
         self.stack = QStackedWidget()
         self.stack.setObjectName("pages")
         for page in self.pages:
@@ -233,7 +236,8 @@ class MainWindow(QMainWindow):
             btn.setProperty("variant", None)
             self.nav_group.addButton(btn, i)
             self.nav_buttons.append(btn)
-            layout.addWidget(btn)
+            if i < len(NAV) - 1:
+                layout.addWidget(btn)
         self.nav_group.idClicked.connect(lambda i: self.stack.setCurrentIndex(i))
         layout.addStretch(1)
 
@@ -242,6 +246,7 @@ class MainWindow(QMainWindow):
         self.btn_theme = button("")
         self.btn_update = button("Mises à jour")
         self.btn_update.clicked.connect(lambda: UpdateDialog(self, self.updates).exec())
+        layout.addWidget(self.nav_buttons[-1])
         for btn in (self.btn_update, self.btn_config, self.btn_reload, self.btn_theme):
             btn.setObjectName("nav")
             layout.addWidget(btn)
@@ -316,6 +321,10 @@ class MainWindow(QMainWindow):
             return
         self.memory_page.show_threats()  # avant l'affichage : la première ouverture analyse déjà d'elle-même
         self.go_to(self.pages.index(self.memory_page))
+
+    def show_versions(self) -> None:
+        self.versions_page.show_version(VERSION)
+        self.go_to(self.pages.index(self.versions_page))
 
     def show_startup(self) -> None:
         self.memory_page.show_startup()

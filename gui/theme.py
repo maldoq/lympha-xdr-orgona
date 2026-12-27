@@ -64,6 +64,9 @@ QLabel[role="small"] { color: $muted; font-size: 9pt; }
 QLabel[role="small"][tone="warn"] { color: $warn; }
 QLabel[role="small"][tone="danger"] { color: $danger; }
 QLabel[role="small"][tone="success"] { color: $success; }
+QLabel[role="kind"] { color: $muted; font-size: 9pt; font-weight: 600; }
+QLabel[role="kind"][tone="accent"] { color: $accent; }
+QLabel[role="kind"][tone="success"] { color: $success; }
 QLabel[role="badge"] { border-radius: 9px; padding: 2px 9px; font-size: 8.5pt; font-weight: 600;
                        background: $surface_alt; color: $muted; }
 QLabel[role="badge"][tone="danger"] { background: $danger_bg; color: $danger; }
@@ -113,6 +116,7 @@ QLineEdit { background: $surface; border: 1px solid $border; border-radius: 8px;
 QLineEdit:focus { border-color: $accent; }
 QPlainTextEdit#patterns { background: $surface; border: 1px solid $border; border-radius: 8px; padding: 6px; }
 QPlainTextEdit#patterns:focus { border-color: $accent; }
+QListWidget#timeline { background: transparent; border: none; outline: 0; }
 QListWidget#folders { background: $surface; border: 1px solid $border; border-radius: 8px; padding: 4px; outline: 0; }
 QListWidget#folders::item { padding: 6px 8px; border-radius: 6px; }
 QListWidget#folders::item:hover { background: $hover; }
@@ -259,6 +263,7 @@ def set_titlebar_theme(widget: QWidget) -> None:
 # ----------------------------------------------------------------------
 class Glyph:
     UPDATE = "\uE896"
+    NOTES = "\uE8A5"
     ADD = "\uE710"
     EDIT = "\uE70F"
     DELETE = "\uE74D"

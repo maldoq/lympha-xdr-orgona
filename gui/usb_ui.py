@@ -13,7 +13,7 @@ from core import usb
 
 from . import theme
 from .background_ui import BackgroundPanel
-from .common import DATA_ROLE, RIGHT, Item, make_table
+from .common import DATA_ROLE, RIGHT, Item, keep_position, make_table
 from .widgets import Card, EmptyOr, EmptyState, button, confirm, label, notice
 
 TELL_KEY = "usb/tell"
@@ -91,6 +91,7 @@ class UsbPanel(QWidget):
         self.table.itemSelectionChanged.connect(self._on_selection)
         for col, width in enumerate((230, 150, 170, 105, 125)):
             self.table.setColumnWidth(col, width)
+        self.table.sortItems(2, Qt.SortOrder.AscendingOrder)
         self.empty = EmptyState(theme.Glyph.SHIELD, "Aucun appareil", "Les appareils USB branchés apparaîtront ici.")
         self.view = EmptyOr(self.empty, self.table)
         layout.addWidget(self.view, 1)
@@ -153,6 +154,14 @@ class UsbPanel(QWidget):
         if snapshot == self._snapshot:
             return
         self._snapshot = snapshot
+        with keep_position(self.table):
+            self._fill(rows)
+        self._on_selection()
+        if m.error:
+            self.empty.set("Lecture impossible", m.error)
+        self.view.show_content(bool(rows))
+
+    def _fill(self, rows: list[dict]) -> None:
         t = self.table
         t.blockSignals(True)
         t.setSortingEnabled(False)
@@ -169,7 +178,6 @@ class UsbPanel(QWidget):
             for col, cell in enumerate(cells):
                 t.setItem(i, col, cell)
         t.setSortingEnabled(True)
-        t.sortItems(2, Qt.SortOrder.AscendingOrder)
         t.blockSignals(False)
         for i in range(t.rowCount()):
             if t.item(i, 0).data(DATA_ROLE) == self._selected:
@@ -177,10 +185,6 @@ class UsbPanel(QWidget):
                 break
         else:
             t.clearSelection()
-        self._on_selection()
-        if m.error:
-            self.empty.set("Lecture impossible", m.error)
-        self.view.show_content(bool(rows))
 
     def select(self, key: str) -> None:
         """Ouvre la fiche de cet appareil (clic sur une notification)."""

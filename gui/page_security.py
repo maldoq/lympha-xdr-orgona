@@ -9,20 +9,21 @@ from PySide6.QtCore import QThread, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
 
-from core import defender, persistence, quarantine, usb
+from core import defender, network, persistence, quarantine, usb
 from core.security import (
-    ADVICE, EXCLUSION, JOURNAL, OFF, PROGRAM, SERVICE, STARTUP, TASK, USB, VIRUS, Security, remove_exclusions)
+    ADVICE, CPU, EXCLUSION, JOURNAL, NETWORK, OFF, PROGRAM, SERVICE, STARTUP, TASK, USB, VIRUS, Security, remove_exclusions)
 from core.threats import RISK_CRITICAL, RISK_DANGER, RISK_NONE, RISK_WARN
 
 from . import theme
-from .common import DATA_ROLE, Item, make_table
+from .common import DATA_ROLE, Item, keep_position, make_table
+from .network_ui import NetworkPanel
 from .usb_ui import UsbPanel
 from .widgets import Badge, Card, EmptyOr, EmptyState, Page, SegmentedControl, StatCard, TextDelegate, button, confirm, label
 
 LEVEL_TEXT = {RISK_CRITICAL: "Grave", RISK_DANGER: "Suspect", RISK_WARN: "À vérifier", RISK_NONE: "Information"}
 LEVEL_TONE = {RISK_CRITICAL: "danger", RISK_DANGER: "danger", RISK_WARN: "warn"}
 SOURCE = {EXCLUSION: "Defender", OFF: "Defender", VIRUS: "Defender", JOURNAL: "Defender", TASK: "Tâche planifiée",
-          SERVICE: "Service", PROGRAM: "Programme actif", STARTUP: "Démarrage", USB: "USB"}
+          SERVICE: "Service", PROGRAM: "Programme actif", STARTUP: "Démarrage", USB: "USB", NETWORK: "Réseau", CPU: "Processeur"}
 
 
 class SecurityWatch(QThread):
@@ -80,7 +81,9 @@ class SecurityPage(Page):
         self.header_actions.addWidget(self.btn_defender)
         self.header_actions.addWidget(self.btn_check)
 
-        cards = QHBoxLayout()
+        self.cards = QWidget()
+        cards = QHBoxLayout(self.cards)
+        cards.setContentsMargins(0, 0, 0, 0)
         cards.setSpacing(14)
         self.card_health = StatCard("Antivirus")
         self.card_pending = StatCard("Alertes à traiter")
@@ -90,10 +93,10 @@ class SecurityPage(Page):
             card.hint.setWordWrap(True)
             card.layout_.addStretch(1)
             cards.addWidget(card, 1)
-        self.body.addLayout(cards)
+        self.body.addWidget(self.cards)
 
         toolbar = QHBoxLayout()
-        self.segments = SegmentedControl(["À traiter", "Historique", "USB"])
+        self.segments = SegmentedControl(["À traiter", "Historique", "USB", "Réseau"])
         self.segments.changed.connect(self._switch)
         toolbar.addWidget(self.segments)
         toolbar.addStretch(1)
@@ -130,6 +133,9 @@ class SecurityPage(Page):
         self.stack = QStackedWidget()
         self.stack.addWidget(alerts)
         self.stack.addWidget(self.usb)
+        self.network = NetworkPanel(main)
+        self.network.noticed.connect(self._on_network)
+        self.stack.addWidget(self.network)
         self.body.addWidget(self.stack, 1)
 
         self.watch = SecurityWatch(self, self.security)
@@ -172,6 +178,7 @@ class SecurityPage(Page):
     # ------------------------------------------------------------------
     def shutdown(self) -> None:
         self.usb.shutdown()
+        self.network.shutdown()
         self.watch.shutdown()
 
     def apply_config(self) -> None:
@@ -215,9 +222,25 @@ class SecurityPage(Page):
         self._switch(2)
         self.usb.select(key.rpartition(":")[2])
 
+    def _on_network(self, item: network.Notice) -> None:
+        added = self.security.add(item.kind, item.level, item.title, item.details, item.path, key=item.key, seen=item.quiet)
+        self.security.save()
+        self._refresh()
+        self.main.log(f"⚠ Réseau : {item.title}" + (f" ({item.path})" if item.path else ""))
+        if added and not item.quiet:
+            grave = item.level >= RISK_CRITICAL
+            self.main.notify(self, "Lympha : alerte grave" if grave else "Lympha : alerte de sécurité",
+                             f"{_cut(item.title, 130)}. Clique ici pour décider.", grave)
+
+    def show_network(self, path: str) -> None:
+        self.segments.buttons[3].setChecked(True)
+        self._switch(3)
+        self.network.show_program(path)
+
     def _switch(self, index: int) -> None:
-        self.stack.setCurrentIndex(int(index == 2))
-        if index != 2:
+        self.stack.setCurrentIndex(max(0, index - 1))
+        self.cards.setVisible(index < 2)  # USB et Réseau ont leur propre résumé : la place va à la liste
+        if index < 2:
             self._fill()
 
     # ------------------------------------------------------------------
@@ -262,6 +285,16 @@ class SecurityPage(Page):
     def _fill(self) -> None:
         history = self.segments.current() == 1
         events = self.security.events() if history else self.security.pending()
+        with keep_position(self.table):
+            self._fill_table(events)
+        self._on_selection()
+        if self._shown:
+            self.empty.set("Aucun événement" if history else "Rien à traiter",
+                           "Les prochains événements apparaîtront ici." if history else
+                           "Lympha surveille Defender, les tâches, les services, le réseau et les programmes actifs.")
+        self.view.show_content(bool(events))
+
+    def _fill_table(self, events: list[dict]) -> None:
         t = self.table
         selected = self._selected
         t.blockSignals(True)
@@ -287,12 +320,6 @@ class SecurityPage(Page):
                 break
         else:
             t.clearSelection()
-        self._on_selection()
-        if self._shown:
-            self.empty.set("Aucun événement" if history else "Rien à traiter",
-                           "Les prochains événements apparaîtront ici." if history else
-                           "Lympha surveille Defender, les tâches planifiées, les services et les programmes actifs.")
-        self.view.show_content(bool(events))
 
     def _event(self) -> dict | None:
         return next((e for e in self.security.events() if e["id"] == self._selected), None)
@@ -320,10 +347,11 @@ class SecurityPage(Page):
         fix = {EXCLUSION: "Retirer ces exclusions…" if self.security.active_exclusions(event) else "",
                TASK: "Désactiver la tâche…", SERVICE: "Désactiver le service…", STARTUP: "Voir le démarrage",
                OFF: "Ouvrir Sécurité Windows", VIRUS: "Ouvrir Sécurité Windows",
-               JOURNAL: "Ouvrir Sécurité Windows", USB: "Voir l'appareil"}.get(kind, "")
+               JOURNAL: "Ouvrir Sécurité Windows", USB: "Voir l'appareil",
+               NETWORK: "Voir le programme"}.get(kind, "")
         self.btn_fix.setText(fix)
         self.btn_fix.setVisible(bool(fix) and (open_ or kind == EXCLUSION))
-        self.btn_quarantine.setVisible(kind in (TASK, SERVICE, PROGRAM) and event["level"] >= RISK_DANGER
+        self.btn_quarantine.setVisible(kind in (TASK, SERVICE, PROGRAM, NETWORK, CPU) and event["level"] >= RISK_DANGER
                                        and quarantine.can_isolate(event["path"]))
 
     # ------------------------------------------------------------------
@@ -356,6 +384,8 @@ class SecurityPage(Page):
             self._disable(event)
         elif event["kind"] == USB:
             self.show_usb(event["ref"])
+        elif event["kind"] == NETWORK:
+            self.show_network(event["path"])
         elif event["kind"] == STARTUP:
             self.main.show_startup()
         else:

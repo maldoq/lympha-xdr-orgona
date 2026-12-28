@@ -58,6 +58,8 @@ QLabel[role="stat"][tone="danger"] { color: $danger; }
 QLabel[role="stat"][tone="warn"] { color: $warn; }
 QLabel[role="stat"][tone="success"] { color: $success; }
 QLabel[role="section"] { font-size: 11pt; font-weight: 600; }
+QLabel[role="section"][tone="success"] { color: $success; }
+QLabel[role="section"][tone="danger"] { color: $danger; }
 QLabel[role="rowTitle"] { font-weight: 600; }
 QLabel[role="rowValue"] { font-weight: 600; }
 QLabel[role="small"] { color: $muted; font-size: 9pt; }

@@ -26,6 +26,22 @@ class Release:
 
 # De la plus récente à la plus ancienne.
 RELEASES = (
+    Release("0.17.0", "28/12/2026", (
+        ("Réseau", (
+            (NEW, "Onglet Sécurité › Réseau : programmes qui utilisent Internet, avec leur origine et les adresses contactées."),
+            (NEW, "Alerte si un programme inconnu contacte un port de minage, ou si un outil de Windows souvent détourné va sur Internet."),
+            (NEW, "Bloquer Internet à un programme avec le pare-feu de Windows, même quand Lympha est fermé."),
+        )),
+        ("Processeur", (
+            (NEW, "Alerte si un programme sans signature occupe le processeur pendant 10 minutes sans se montrer."),
+        )),
+        ("Listes", (
+            (FIXED, "Les listes qui s'actualisent ne remontent plus toutes seules pendant que tu les parcours."),
+        )),
+        ("Désinstallation", (
+            (NEW, "Lympha propose de rétablir Internet pour les programmes bloqués avant de se désinstaller."),
+        )),
+    )),
     Release("0.16.1", "27/12/2026", (
         ("Notes de version", (
             (NEW, "Une page présente toutes les versions de Lympha, avec un filtre par type de changement."),

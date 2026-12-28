@@ -1,13 +1,14 @@
 """Fenêtres d'installation (premier lancement) et de désinstallation."""
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QVBoxLayout
 
-from core import installer, updater, usb
+from core import installer, network, updater, usb
 from core.config import FROZEN
 from core.version import TAG, VERSION_LABEL
 
@@ -156,6 +157,12 @@ def run_uninstall() -> int:
             "Windows va demander l'accord administrateur pour le retirer.", None, "Retirer le verrou",
             cancel_text="Garder le verrou"):
         usb.unlock()
+    if network.blocked() and confirm(
+            None, "Des programmes sont encore privés d'Internet", "Sans Lympha, ces blocages resteraient dans le pare-feu de "
+            "Windows. Windows va demander l'accord administrateur pour les retirer.",
+            [os.path.basename(p) for p in network.blocked().values()], "Retirer les blocages",
+            cancel_text="Garder les blocages"):
+        network.unblock_all()
     if remove_data:
         from .app import OLD_SETTINGS
         QSettings().clear()

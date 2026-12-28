@@ -15,7 +15,7 @@ from core.process_info import CARE, UNKNOWN
 from core.utils import format_size
 
 from . import theme
-from .common import RIGHT, Item, Worker, make_table
+from .common import RIGHT, Item, Worker, keep_position, make_table
 from .widgets import Card, EmptyOr, EmptyState, Switch, button, label
 
 ASK_KEY = "background/ask"
@@ -316,6 +316,11 @@ class BackgroundPanel(QWidget):
                       f"pour {name}.")
 
     def _fill(self) -> None:
+        with keep_position(self.table):
+            self._fill_table()
+        self.view.show_content(bool(self.history.apps))
+
+    def _fill_table(self) -> None:
         t = self.table
         t.setSortingEnabled(False)
         t.setRowCount(0)
@@ -345,4 +350,3 @@ class BackgroundPanel(QWidget):
         t.sortItems(5, Qt.SortOrder.DescendingOrder)
         for col, width in enumerate((230, 90, 90, 120, 140, 130)):
             t.setColumnWidth(col, width)
-        self.view.show_content(bool(self.history.apps))

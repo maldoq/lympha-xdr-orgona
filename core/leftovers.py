@@ -139,7 +139,7 @@ def windows() -> tuple[set[int], set[int]]:
     return visible, real
 
 
-def _process_tree() -> list[tuple[int, int, str]]:
+def process_tree() -> list[tuple[int, int, str]]:
     """(PID, parent, nom) de chaque processus. Bien plus rapide que de les interroger un par un."""
     handle = _kernel.CreateToolhelp32Snapshot(0x2, 0)
     if handle in (None, wintypes.HANDLE(-1).value):
@@ -178,7 +178,7 @@ def take_snapshot(cache: dict | None = None) -> list[Proc]:
     """
     cache = {} if cache is None else cache
     visible, real = windows()
-    session, tree = _session(os.getpid()), _process_tree()
+    session, tree = _session(os.getpid()), process_tree()
     for gone in cache.keys() - set(tree):
         del cache[gone]
     result = []

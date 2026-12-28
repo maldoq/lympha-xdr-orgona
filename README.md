@@ -93,6 +93,19 @@ Chaque changement demande l'accord administrateur. Limites : une clé piégée q
 bloquée, seulement signalée ; l'identité d'un appareil peut être copiée ; quand une clé est autorisée, une autre branchée
 en même temps peut passer. Le blocage d'une clé jamais vue n'a pas été vérifié sur Windows Famille.
 
+## Réseau et processeur
+
+**Sécurité › Réseau** liste les programmes qui parlent à Internet, lus toutes les 3 secondes sans droits administrateur.
+
+- Alerte si un programme sans signature reconnue contacte un port de minage, si un outil de Windows souvent détourné
+  (`mshta`, `wscript`, `regsvr32`…) va sur Internet, ou si une fenêtre de commandes utilise un port inhabituel.
+- Alerte si un programme sans signature ni fenêtre occupe au moins 15 % du processeur pendant 10 minutes.
+- « Bloquer Internet » ajoute deux règles au pare-feu de Windows (groupe `Lympha`), avec l'accord administrateur. Les
+  programmes de Windows ne sont jamais bloqués.
+
+Limites : le contenu des échanges n'est pas lu ; une connexion très courte ou en UDP peut échapper à Lympha ; un malware
+qui passe par le port 443 ressemble à un site ordinaire ; le minage sur la carte graphique n'est pas mesuré.
+
 ## Arrière-plan
 
 - La croix garde Lympha près de l'horloge (réglable dans **Mémoire › Arrière-plan**). Clic droit › **Quitter** l'arrête.

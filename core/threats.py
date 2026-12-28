@@ -125,7 +125,7 @@ def _hidden(target: str, at_startup: bool) -> bool:
     return target.startswith(roaming) and (at_startup or target[len(roaming):].count(os.sep) <= 1)
 
 
-def _installed_dirs() -> tuple[str, ...]:
+def installed_dirs() -> tuple[str, ...]:
     """Écrire ici demande les droits administrateur."""
     return tuple(_env(v, r"C:\Program Files") + os.sep for v in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"))
 
@@ -155,7 +155,7 @@ def file_risks(path: str, name: str = "", at_startup: bool = False) -> tuple[int
     """``path_risks`` complété par la signature. Plus lent la première fois : à éviter dans l'interface."""
     level, reasons = path_risks(path, name, at_startup)
     target = norm(path)
-    if not os.path.isabs(target) or target.startswith((*system_dirs(), *_installed_dirs())):
+    if not os.path.isabs(target) or target.startswith((*system_dirs(), *installed_dirs())):
         return level, reasons
     like = imitated_name(os.path.basename(target))
     hidden = _hidden(target, at_startup)

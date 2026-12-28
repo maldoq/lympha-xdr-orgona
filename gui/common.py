@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import traceback
+from contextlib import contextmanager
 
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget, QTableWidgetItem
@@ -78,6 +79,21 @@ def make_table(headers: list[str], sortable: bool = True) -> QTableWidget:
     header.setHighlightSections(False)
     table.setSortingEnabled(sortable)
     return table
+
+
+@contextmanager
+def keep_position(table: QTableWidget):
+    """Remplit de nouveau un tableau sans le faire défiler : resélectionner une ligne le ramènerait jusqu'à elle."""
+    bars = table.verticalScrollBar(), table.horizontalScrollBar()
+    values = [bar.value() for bar in bars]
+    table.setUpdatesEnabled(False)
+    try:
+        yield
+        table.executeDelayedItemsLayout()  # sinon la barre ne connaît pas encore le nouveau nombre de lignes
+        for bar, value in zip(bars, values):
+            bar.setValue(value)
+    finally:
+        table.setUpdatesEnabled(True)
 
 
 def fit_columns(table: QTableWidget, max_width: int = 340, min_width: int = 70) -> None:

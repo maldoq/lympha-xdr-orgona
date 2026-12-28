@@ -14,9 +14,9 @@ from . import defender, persistence
 from .config import DATA_DIR
 from .threats import RISK_CRITICAL, RISK_DANGER, RISK_NONE, RISK_WARN
 
-EXCLUSION, OFF, VIRUS, TASK, SERVICE, PROGRAM, STARTUP, JOURNAL, USB, NETWORK, CPU = (
+EXCLUSION, OFF, VIRUS, TASK, SERVICE, PROGRAM, STARTUP, JOURNAL, USB, NETWORK, CPU, LAUNCH, SYSMON = (
     "exclusion", "off", "virus", "task", "service", "program", "startup", "journal", "usb", "network",
-    "cpu")
+    "cpu", "launch", "sysmon")
 KEEP = 500           # événements gardés
 GROUP = 300          # secondes : des exclusions ajoutées ensemble forment une seule alerte
 FRESH = 24 * 3600    # au premier lancement, les événements plus anciens sont classés comme déjà vus
@@ -38,6 +38,10 @@ ADVICE = {
              "Microsoft Defender.",
     CPU: "Un calcul ou un encodage que tu as lancé peut l'expliquer. Sinon, c'est peut-être un mineur de cryptomonnaie : "
          "mets-le en quarantaine, puis lance une analyse avec Microsoft Defender.",
+    LAUNCH: "Si tu as lancé cette commande toi-même (cours, installation d'un outil), clique sur « C'est normal ». Sinon, "
+            "coupe Internet et lance une analyse complète avec Microsoft Defender.",
+    SYSMON: "Si ce n'est pas toi, un programme administrateur cache peut-être ses traces : lance une analyse complète avec "
+            "Microsoft Defender.",
     JOURNAL: "Un programme administrateur a pu l'effacer pour cacher ses traces. Lance une analyse complète si ce n'est pas toi.",
 }
 

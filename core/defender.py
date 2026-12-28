@@ -48,14 +48,14 @@ def _parse(xml: str) -> Event | None:
         return None
 
 
-def _query(where: str, limit: int) -> list[Event]:
+def query(channel: str, where: str, limit: int) -> list[Event]:
     """Événements du plus récent au plus ancien. Lève OSError si le journal n'est pas lisible."""
-    query = _evt.EvtQuery(None, CHANNEL, f"*[System[{where}]]", _NEWEST_FIRST)
-    if not query:
+    results = _evt.EvtQuery(None, channel, f"*[System[{where}]]", _NEWEST_FIRST)
+    if not results:
         raise ctypes.WinError(ctypes.get_last_error())
     events, handle, count = [], wintypes.HANDLE(), wintypes.DWORD()
     try:
-        while len(events) < limit and _evt.EvtNext(query, 1, ctypes.byref(handle), 2000, 0, ctypes.byref(count)):
+        while len(events) < limit and _evt.EvtNext(results, 1, ctypes.byref(handle), 2000, 0, ctypes.byref(count)):
             try:
                 used, properties = wintypes.DWORD(), wintypes.DWORD()
                 _evt.EvtRender(None, handle, _RENDER_XML, 0, None, ctypes.byref(used), ctypes.byref(properties))
@@ -68,13 +68,13 @@ def _query(where: str, limit: int) -> list[Event]:
             finally:
                 _evt.EvtClose(handle)
     finally:
-        _evt.EvtClose(query)
+        _evt.EvtClose(results)
     return events
 
 
 def last_record() -> int:
     """Numéro du dernier événement, 0 si le journal est vide."""
-    found = _query("EventRecordID > 0", 1)
+    found = query(CHANNEL, "EventRecordID > 0", 1)
     return found[0].record if found else 0
 
 
@@ -83,7 +83,7 @@ def read(after: int = 0, days: int | None = None, limit: int = 3000) -> list[Eve
     where = f"({' or '.join(f'EventID={i}' for i in _IDS)}) and EventRecordID > {int(after)}"
     if days:
         where += f" and TimeCreated[timediff(@SystemTime) <= {days * 86_400_000}]"
-    return _query(where, limit)[::-1]
+    return query(CHANNEL, where, limit)[::-1]
 
 
 # ----------------------------------------------------------------------

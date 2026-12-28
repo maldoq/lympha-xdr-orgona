@@ -106,6 +106,19 @@ en même temps peut passer. Le blocage d'une clé jamais vue n'a pas été véri
 Limites : le contenu des échanges n'est pas lu ; une connexion très courte ou en UDP peut échapper à Lympha ; un malware
 qui passe par le port 443 ressemble à un site ordinaire ; le minage sur la carte graphique n'est pas mesuré.
 
+## Lancements (Sysmon)
+
+**Sécurité › Lancements** active, avec l'accord administrateur,
+[Sysmon](https://learn.microsoft.com/en-us/windows/security/operating-system-security/sysmon/overview), composant de
+Windows 11 désactivé par défaut. Il enregistre chaque lancement de programme ; Lympha y cherche les enchaînements
+typiques d'une attaque (`core/launches.py`).
+
+- Réglage limité : lancements, accès à la mémoire de `lsass`, abonnements WMI et programmes modifiés en mémoire. Ni sites
+  visités, ni fichiers ouverts, ni presse-papiers.
+- Le journal (64 Mo au plus) contient les commandes, parfois avec un mot de passe : seuls les administrateurs et le compte
+  qui a activé Sysmon peuvent le lire.
+- Éteindre l'interrupteur retire Sysmon. Ni Sysmon ni Lympha ne bloquent un lancement : ils préviennent.
+
 ## Arrière-plan
 
 - La croix garde Lympha près de l'horloge (réglable dans **Mémoire › Arrière-plan**). Clic droit › **Quitter** l'arrête.

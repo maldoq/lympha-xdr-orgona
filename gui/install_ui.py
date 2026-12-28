@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QVBoxLayout
 
-from core import installer, network, updater, usb
+from core import installer, launches, network, updater, usb
 from core.config import FROZEN
 from core.version import TAG, VERSION_LABEL
 
@@ -163,6 +163,11 @@ def run_uninstall() -> int:
             [os.path.basename(p) for p in network.blocked().values()], "Retirer les blocages",
             cancel_text="Garder les blocages"):
         network.unblock_all()
+    if launches.last_result() == "ok" and launches.state() in (launches.ON, launches.LOCKED) and confirm(
+            None, "Sysmon enregistre encore les lancements", "Il a été activé par Lympha et continuerait sans lui. "
+            "Windows va demander l'accord administrateur pour le retirer.", None, "Retirer Sysmon",
+            cancel_text="Garder Sysmon"):
+        launches.disable()
     if remove_data:
         from .app import OLD_SETTINGS
         QSettings().clear()

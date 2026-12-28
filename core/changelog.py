@@ -26,6 +26,18 @@ class Release:
 
 # De la plus récente à la plus ancienne.
 RELEASES = (
+    Release("0.18.0", "28/12/2026", (
+        ("Lancements", (
+            (NEW, "Onglet Sécurité › Lancements : chaque programme lancé, avec sa commande et celui qui l'a lancé, grâce à Sysmon."),
+            (NEW, "Alerte si un document ouvre une fenêtre de commandes, si un script est téléchargé puis exécuté, si des "
+                  "sauvegardes sont effacées ou si un outil de Windows est détourné."),
+            (NEW, "Les programmes suspects qui ne tournent que quelques secondes sont repérés aussi."),
+            (NEW, "Alerte si l'enregistrement est coupé ou son journal effacé par autre chose que Lympha."),
+        )),
+        ("Désinstallation", (
+            (NEW, "Lympha propose de retirer Sysmon s'il l'a activé."),
+        )),
+    )),
     Release("0.17.0", "28/12/2026", (
         ("Réseau", (
             (NEW, "Onglet Sécurité › Réseau : programmes qui utilisent Internet, avec leur origine et les adresses contactées."),

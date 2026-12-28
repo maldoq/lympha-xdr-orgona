@@ -26,6 +26,26 @@ class Release:
 
 # De la plus récente à la plus ancienne.
 RELEASES = (
+    Release("0.20.0", "28/12/2026", (
+        ("Présentation", (
+            (NEW, "Page Accueil : l'état du PC en un coup d'œil, avec ce que Lympha te conseille de faire."),
+            (NEW, "Page Activité : alertes, nettoyages, rangements et programmes fermés réunis, jour par jour."),
+            (NEW, "Page Paramètres : tous les réglages au même endroit."),
+            (CHANGED, "Menu plus court et nouveau style en relief doux, en clair comme en sombre."),
+        )),
+        ("Protection", (
+            (CHANGED, "La page Sécurité devient Protection, sans onglets : les alertes à traiter d'abord, puis chaque surveillance."),
+        )),
+        ("Entretien", (
+            (CHANGED, "Nettoyage, programmes ouverts, démarrage et fiche du PC sont réunis dans Entretien, avec des pages allégées."),
+            (FIXED, "Lympha peut être quitté pendant la lecture de la Fiche du PC."),
+        )),
+        ("Rangement", (
+            (NEW, "Le dernier rangement peut être annulé depuis la page Activité."),
+            (CHANGED, "Page allégée : les filtres n'apparaissent qu'après l'analyse."),
+            (FIXED, "« Tout cocher » n'ajoute plus de case aux fichiers non classés."),
+        )),
+    )),
     Release("0.19.0", "28/12/2026", (
         ("Fichiers", (
             (NEW, "Onglet Sécurité › Fichiers : compare un fichier à une base de malwares connus, sans l'envoyer. Seule son "

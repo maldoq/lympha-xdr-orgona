@@ -361,7 +361,7 @@ def remember(organizer: dict, words: list[str], folder: str, files: list[Action]
 # Écriture du fichier TOML
 # ----------------------------------------------------------------------
 _NOTE = """\
-# Section écrite par Lympha (Rangement › Configurer) : ce qui est ajouté ici en commentaire sera perdu.
+# Section écrite par Lympha (Paramètres › Règles de rangement) : ce qui est ajouté ici en commentaire sera perdu.
 # Règles testées dans l'ordre, la première qui correspond gagne. pattern : expression régulière sur le nom sans
 # extension, dont les groupes (?P<x>…) deviennent {x}. keywords : mots entiers, un seul suffit. map.x : table code = "nom de dossier".
 # Toujours disponibles : {nom} {ext} {annee} {mois} et les dossiers Windows ({Documents}, {Pictures}…)."""

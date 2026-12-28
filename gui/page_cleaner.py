@@ -18,16 +18,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core import cleaner, executor
+from core import activity, cleaner, executor
+from core.activity import plural
 from core.report import IRREVERSIBLE, Kind
 from core.utils import format_size
 
-from . import theme
+from . import relief, theme
 from .widgets import (
     Badge,
+    Card,
     FlashButton,
     Page,
-    StatCard,
+    SettingRow,
     button,
     confirm,
     confirm_with_option,
@@ -59,6 +61,15 @@ class AgeEditor(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(3)
 
+        self.btn_edit = button("", "ghost", glyph=theme.Glyph.EDIT, tooltip="Choisir l'âge minimum des fichiers à supprimer")
+        self.btn_edit.clicked.connect(lambda: self._edit(True))
+        layout.addWidget(self.btn_edit, 0, Qt.AlignmentFlag.AlignLeft)
+        self.editor = QWidget()
+        inner = QVBoxLayout(self.editor)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(3)
+        layout.addWidget(self.editor)
+
         top = QHBoxLayout()
         top.setSpacing(6)
         top.addWidget(label("Plus de", "small"))
@@ -72,7 +83,7 @@ class AgeEditor(QWidget):
         self.unit.setFixedWidth(92)
         top.addWidget(self.spin)
         top.addWidget(self.unit)
-        layout.addLayout(top)
+        inner.addLayout(top)
 
         bottom = QHBoxLayout()
         bottom.setSpacing(4)
@@ -84,11 +95,22 @@ class AgeEditor(QWidget):
         bottom.addWidget(self.hint)
         bottom.addWidget(self.btn_reset)
         bottom.addStretch(1)
-        layout.addLayout(bottom)
+        inner.addLayout(bottom)
 
         self.set_hours(hours)
+        self._edit(False)
         self.spin.valueChanged.connect(self._on_change)
         self.unit.currentIndexChanged.connect(self._on_change)
+
+    def _edit(self, on: bool) -> None:
+        self.btn_edit.setVisible(not on)
+        self.editor.setVisible(on)
+        if on:
+            self.spin.setFocus()
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self._edit(False)  # page quittée : la ligne redevient simple
 
     def mousePressEvent(self, event) -> None:
         event.accept()  # un clic dans la zone de réglage ne coche/décoche pas la ligne
@@ -118,6 +140,7 @@ class AgeEditor(QWidget):
     def _refresh(self) -> None:
         hours = self.hours()
         below = hours < self.recommended
+        self.btn_edit.setText(("Plus de " + format_age(hours) if hours else "Tous les fichiers") + (" (sous le conseil)" if below else ""))
         rec = format_age(self.recommended)
         self.hint.setText(f"Sous le recommandé ({rec})" if below else f"Recommandé : {rec}")
         set_prop(self.hint, "tone", "warn" if below else "")
@@ -134,6 +157,7 @@ class TargetRow(QFrame):
                  age_editor: AgeEditor | None = None):
         super().__init__()
         self.setObjectName("row")
+        relief.raised(self, (14, 3, 7))
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.name, self.index, self.age = name, index, age_editor
@@ -186,7 +210,7 @@ class TargetRow(QFrame):
 
 class CleanerPage(Page):
     def __init__(self, main):
-        super().__init__("Nettoyage", "Libère de l'espace disque. L'analyse ne supprime rien : "
+        super().__init__("Nettoyage du disque", "Libère de l'espace disque. L'analyse ne supprime rien : "
                                       "tu vois d'abord ce qui partira.")
         self.main = main
         self.actions = []
@@ -200,29 +224,26 @@ class CleanerPage(Page):
         self.header_actions.addWidget(self.btn_analyze)
         self.header_actions.addWidget(self.btn_clean)
 
-        stats = QHBoxLayout()
-        stats.setSpacing(14)
-        self.stat_size = StatCard("À libérer", "—", "Lance une analyse")
-        self.stat_count = StatCard("Éléments", "—", "Fichiers et dossiers concernés")
-        self.stat_last = StatCard("Dernier nettoyage", "—", "")
-        for card in (self.stat_size, self.stat_count, self.stat_last):
-            stats.addWidget(card, 1)
-        self.body.addLayout(stats)
+        self.summary = Card(margins=(18, 14, 18, 14))
+        self.sum_title, self.sum_text = label("", "section"), label("", "muted", wrap=True)
+        self.summary.layout_.addLayout(Card.column(self.sum_title, self.sum_text))
+        self.body.addWidget(self.summary)
 
         header = QHBoxLayout()
-        header.addWidget(label("Cibles", "section"))
+        header.addWidget(label("Ce qui peut être nettoyé", "section"))
         header.addStretch(1)
-        self.confirm_flash = QCheckBox("Confirmer avant le nettoyage éclair")
-        self.confirm_flash.setChecked(QSettings().value(FLASH_CONFIRM_KEY, True, type=bool))
-        self.confirm_flash.toggled.connect(lambda on: QSettings().setValue(FLASH_CONFIRM_KEY, on))
-        header.addWidget(self.confirm_flash)
+        flash = SettingRow("Confirmer avant le nettoyage éclair", "Le bouton rond de la page Nettoyage du disque.",
+                           lambda on: QSettings().setValue(FLASH_CONFIRM_KEY, on))
+        self.confirm_flash = flash.switch
+        self.confirm_flash.set_silent(QSettings().value(FLASH_CONFIRM_KEY, True, type=bool))
+        self.settings = [flash]  # affiché dans Paramètres
         self.body.addLayout(header)
 
         self.rows_box = QVBoxLayout()
-        self.rows_box.setSpacing(8)
+        self.rows_box.setSpacing(12)
         container = QWidget()
         wrapper = QVBoxLayout(container)
-        wrapper.setContentsMargins(0, 0, 4, 0)
+        wrapper.setContentsMargins(6, 6, 12, 0)
         wrapper.addLayout(self.rows_box)
         wrapper.addSpacing(72)  # place pour le bouton flottant
         wrapper.addStretch(1)
@@ -242,7 +263,7 @@ class CleanerPage(Page):
         self.fab = FlashButton(self, "Nettoyage éclair", theme.Glyph.FLASH,
                                "Analyse puis nettoie toutes les cibles cochées, en un clic")
         self.fab.clicked.connect(self.flash)
-        self._show_last()
+        self._summarize()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -289,8 +310,7 @@ class CleanerPage(Page):
         self.actions = []
         for row in self.rows:
             row.set_result("—")
-        self.stat_size.set("—", "Lance une analyse")
-        self.stat_count.set("—")
+        self._summarize()
         self.btn_clean.setText("Nettoyer")
         self.btn_clean.setEnabled(False)
 
@@ -303,22 +323,23 @@ class CleanerPage(Page):
         for row in self.rows:
             row.setEnabled(not busy)
 
-    def _show_last(self) -> None:
-        last = QSettings().value("cleaner/last", "")
-        if last and "|" in last:
-            when, freed = last.split("|", 1)
-            self.stat_last.set(when, f"{freed} libérés")
-        else:
-            self.stat_last.set("Jamais", "Aucun nettoyage effectué ici")
+    def _summarize(self, title: str = "", text: str = "") -> None:
+        when, _, freed = str(QSettings().value("cleaner/last", "") or "").partition("|")
+        self.sum_title.setText(title or "Clique sur « Analyser » pour voir ce qui peut partir")
+        set_prop(self.sum_title, "tone", "success" if title else "")
+        self.sum_text.setText(text or (f"Dernier nettoyage le {when} : {freed} libérés." if freed else "Aucun nettoyage fait ici pour l'instant."))
 
     # ------------------------------------------------------------------
     def _selection(self) -> tuple[list[dict], bool] | None:
         """Cibles cochées, avec l'âge minimum réglé dans l'interface."""
-        targets_cfg = self.main.config["cleaner"]["target"]
-        chosen = [r for r in self.rows if r.is_checked()]
-        if not chosen:
+        if not any(r.is_checked() for r in self.rows):
             self.main.toast("Coche au moins une cible.")
             return None
+        return self.selected_targets()
+
+    def selected_targets(self) -> tuple[list[dict], bool]:
+        targets_cfg = self.main.config["cleaner"]["target"]
+        chosen = [r for r in self.rows if r.is_checked()]
         targets = [dict(targets_cfg[r.index], min_age_days=r.age.hours() / 24) for r in chosen if r.index >= 0]
         return targets, any(r.index == -1 for r in chosen)
 
@@ -342,8 +363,9 @@ class CleanerPage(Page):
                 row.set_result(f"{format_size(sizes.get(row.name, 0))}  ·  {n}" if n else "Rien à nettoyer")
         total_n, total_size = sum(counts.values()), sum(sizes.values())
         self.actions = actions if total_n else []
-        self.stat_size.set(format_size(total_size), "Espace récupérable", "success" if total_n else None)
-        self.stat_count.set(str(total_n))
+        self._summarize(f"{format_size(total_size)} à libérer" if total_n else "Rien à nettoyer",
+                        f"{plural(total_n, 'élément')}. Vérifie la liste, puis clique sur « Nettoyer »." if total_n
+                        else "Tout est déjà propre.")
         self.btn_clean.setText(f"Nettoyer {format_size(total_size)}" if total_n else "Nettoyer")
         self.btn_clean.setEnabled(total_n > 0)
 
@@ -391,7 +413,7 @@ class CleanerPage(Page):
             message, details, permanent = self._confirmation()
             accepted, dont_ask = confirm_with_option(
                 self, "Nettoyage éclair", message, details, "Nettoyer", permanent,
-                "Ne plus demander (réactivable dans la page Nettoyage)")
+                "Ne plus demander (réactivable dans Paramètres)")
             if not accepted:
                 return
             if dont_ask:
@@ -402,8 +424,9 @@ class CleanerPage(Page):
         self.main.log(report.summary())
         freed = format_size(report.disk_freed + report.trashed)
         QSettings().setValue("cleaner/last", f"{datetime.now():%d/%m à %H:%M}|{freed}")
-        self._show_last()
         self._reset()
+        if report.count("done"):
+            self.main.activity.add(activity.CLEAN, f"{freed} libérés", plural(report.count("done"), "élément", "nettoyé"))
         skipped = report.count("skipped")
         self.main.toast(f"{report.title} terminé : {freed} libérés"
                         + (f", {skipped} fichier(s) verrouillé(s) laissé(s) en place." if skipped else "."))

@@ -27,32 +27,37 @@ from pathlib import Path
 
 from core.config import FROZEN, PROJECT_ROOT, config_path, empty_config, load_config
 from core import installer, instance, updater
+from core.activity import Activity
 from core.utils import ConfigError, is_admin
 from core.version import PROJECT_CODE, PROJECT_LABEL, VERSION, VERSION_LABEL
 
-from . import theme
+from . import relief, theme
 from .common import Worker
 from .install_ui import InstallDialog, should_offer
+from .page_activity import ActivityPage
 from .page_cleaner import CleanerPage
+from .page_home import HomePage
 from .page_journal import JournalPage
 from .page_machine import MachinePage
 from .page_memory import MemoryPage
 from .page_organizer import OrganizerPage
 from .page_security import SecurityPage
+from .page_settings import SettingsPage
+from .page_upkeep import UpkeepPage
 from .page_versions import VersionsPage
 from .rules_ui import open_rules
 from .tray import InstanceSignals, Tray
 from .updates import UpdateDialog, UpdateManager
 from .widgets import AlertBar, Badge, Toast, button, label, notice
 
+# (nom, icône, page) des entrées de la barre latérale. Les autres pages s'ouvrent depuis l'une d'elles.
 NAV = [
-    ("Nettoyage", theme.Glyph.CLEAN),
-    ("Mémoire", theme.Glyph.MEMORY),
-    ("Sécurité", theme.Glyph.SHIELD),
-    ("Rangement", theme.Glyph.FOLDER),
-    ("Machine", theme.Glyph.MACHINE),
-    ("Journal", theme.Glyph.JOURNAL),
-    ("Notes de version", theme.Glyph.NOTES),  # placée en bas de la barre latérale, près des mises à jour
+    ("Accueil", theme.Glyph.HOME, "home_page"),
+    ("Protection", theme.Glyph.SHIELD, "security_page"),
+    ("Entretien", theme.Glyph.CLEAN, "upkeep_page"),
+    ("Rangement", theme.Glyph.FOLDER, "organizer_page"),
+    ("Activité", theme.Glyph.JOURNAL, "activity_page"),
+    ("Paramètres", theme.Glyph.SETTINGS, "settings_page"),
 ]
 
 
@@ -115,6 +120,7 @@ class MainWindow(QMainWindow):
         self.resize(1240, 800)
         self.setMinimumSize(1060, 680)
         self.config = empty_config()
+        self.activity = Activity()
         self._alerts: dict[QWidget, str] = {}  # texte de l'alerte de chaque page qui surveille le PC
         self._worker: Worker | None = None
         self._callback = None
@@ -147,8 +153,17 @@ class MainWindow(QMainWindow):
         self.organizer_page = OrganizerPage(self)
         self.machine_page = MachinePage(self)
         self.versions_page = VersionsPage(self)
-        self.pages = [self.cleaner_page, self.memory_page, self.security_page, self.organizer_page,
-                      self.machine_page, self.journal_page, self.versions_page]
+        self.upkeep_page = UpkeepPage(self)
+        self.settings_page = SettingsPage(self)
+        self.home_page = HomePage(self)
+        self.activity_page = ActivityPage(self)
+        self.sections = [getattr(self, attribute) for _text, _glyph, attribute in NAV]
+        self.parents = {self.cleaner_page: self.upkeep_page, self.memory_page: self.upkeep_page,
+                        self.machine_page: self.upkeep_page, self.journal_page: self.settings_page,
+                        self.versions_page: self.settings_page}
+        self.pages = [*self.sections, *self.parents]
+        for page, parent in self.parents.items():
+            page.set_back(parent.title.text(), lambda p=parent: self.go_to(p))
         self.stack = QStackedWidget()
         self.stack.setObjectName("pages")
         for page in self.pages:
@@ -156,7 +171,7 @@ class MainWindow(QMainWindow):
         # Alerte grave : visible sur toutes les pages sauf celle concernée, qui a déjà les actions.
         self.alert_bar = AlertBar()
         see = button("Voir", "danger")
-        see.clicked.connect(self._show_threats)
+        see.clicked.connect(self.show_alert)
         self.alert_bar.actions.addWidget(see)
         self.alert_holder = QWidget()
         holder = QVBoxLayout(self.alert_holder)
@@ -229,36 +244,25 @@ class MainWindow(QMainWindow):
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
         self.nav_buttons = []
-        for i, (text, _glyph) in enumerate(NAV):
+        for i, (text, _glyph, _page) in enumerate(NAV):
             btn = button(text)
             btn.setObjectName("nav")
             btn.setCheckable(True)
             btn.setProperty("variant", None)
+            relief.sunken(btn, only_checked=True)
             self.nav_group.addButton(btn, i)
             self.nav_buttons.append(btn)
-            if i < len(NAV) - 1:
-                layout.addWidget(btn)
-        self.nav_group.idClicked.connect(lambda i: self.stack.setCurrentIndex(i))
+            layout.addWidget(btn)
+        self.nav_group.idClicked.connect(lambda i: self.go_to(self.sections[i]))
         layout.addStretch(1)
 
-        self.btn_config = button("Configuration")
-        self.btn_reload = button("Recharger la config")
-        self.btn_theme = button("")
-        self.btn_update = button("Mises à jour")
+        self.btn_update = button("Mise à jour disponible")
+        self.btn_update.setObjectName("nav")
+        self.btn_update.hide()
         self.btn_update.clicked.connect(lambda: UpdateDialog(self, self.updates).exec())
-        layout.addWidget(self.nav_buttons[-1])
-        for btn in (self.btn_update, self.btn_config, self.btn_reload, self.btn_theme):
-            btn.setObjectName("nav")
-            layout.addWidget(btn)
-        self.btn_config.clicked.connect(self.open_config)
-        self.btn_reload.clicked.connect(lambda: self.reload_config())
-        self.btn_theme.clicked.connect(self.toggle_theme)
-
-        layout.addSpacing(10)
-        admin = is_admin()
-        badge = Badge("Administrateur" if admin else "Utilisateur standard", "success" if admin else None)
-        badge.setToolTip("Lance en administrateur pour nettoyer C:\\Windows\\Temp" if not admin else "")
-        layout.addWidget(badge)
+        layout.addWidget(self.btn_update)
+        if is_admin():
+            layout.addWidget(Badge("Administrateur", "success"))
         self._refresh_icons()
         return sidebar
 
@@ -278,27 +282,22 @@ class MainWindow(QMainWindow):
         self.progress.hide()
         layout.addWidget(self.progress)
         show_log = button("Voir le journal", "ghost")
-        show_log.clicked.connect(lambda: self.go_to(self.pages.index(self.journal_page)))
+        show_log.clicked.connect(lambda: self.go_to(self.journal_page))
         layout.addWidget(show_log)
         return strip
 
     def _refresh_icons(self) -> None:
         t = theme.tokens()
-        warned = {self.pages.index(page) for page, text in self._alerts.items() if text}
-        for i, (btn, (_text, glyph)) in enumerate(zip(self.nav_buttons, NAV)):
-            alert = i in warned
+        warned = [NAV[self.sections.index(self.parents.get(page, page))][0] for page, text in self._alerts.items() if text]
+        for btn, (text, glyph, _page) in zip(self.nav_buttons, NAV):
+            alert = text in warned
             btn.setIcon(theme.icon(glyph, t["danger" if alert else "muted"], 18,
                                    checked_color=t["danger" if alert else "accent"]))
         self._refresh_update_button()
-        self.btn_config.setIcon(theme.icon(theme.Glyph.SETTINGS, t["muted"], 18))
-        self.btn_reload.setIcon(theme.icon(theme.Glyph.REFRESH, t["muted"], 18))
-        self.btn_theme.setIcon(theme.icon(theme.Glyph.THEME, t["muted"], 18))
-        self.btn_theme.setText("Thème clair" if theme.is_dark() else "Thème sombre")
 
     def _refresh_update_button(self) -> None:
-        available = bool(self.updates.update)
-        self.btn_update.setText("Mise à jour disponible" if available else "Mises à jour")
-        self.btn_update.setIcon(theme.icon(theme.Glyph.UPDATE, theme.tokens()["accent" if available else "muted"], 18))
+        self.btn_update.setVisible(bool(self.updates.update))
+        self.btn_update.setIcon(theme.icon(theme.Glyph.UPDATE, theme.tokens()["accent"], 18))
 
     def _set_alert(self, page: QWidget, text: str) -> None:
         self._alerts[page] = text
@@ -312,23 +311,40 @@ class MainWindow(QMainWindow):
 
     def _alert_elsewhere(self) -> QWidget | None:
         """Page à signaler : celle de l'alerte la plus grave, si elle n'est pas déjà affichée."""
-        pages = [p for p, text in self._alerts.items() if text and p is not self.stack.currentWidget()]
+        shown = self.stack.currentWidget()
+        if shown is self.home_page:
+            return None  # l'accueil affiche déjà l'alerte en grand
+        pages = [p for p, text in self._alerts.items() if text and p is not shown]
         return min(pages, key=lambda p: not self._alerts[p].startswith("Alerte grave"), default=None)
 
-    def _show_threats(self) -> None:
-        if self._alert_elsewhere() is self.security_page:
-            self.go_to(self.pages.index(self.security_page))
+    def _worst(self) -> QWidget | None:
+        """Page qui porte l'alerte la plus grave."""
+        return min((p for p, text in self._alerts.items() if text),
+                   key=lambda p: not self._alerts[p].startswith("Alerte grave"), default=None)
+
+    def current_alert(self) -> str:
+        page = self._worst()
+        return self._alerts[page] if page else ""
+
+    def show_alert(self) -> None:
+        if (self._alert_elsewhere() or self._worst()) is self.security_page:
+            self.go_to(self.security_page)
+            self.security_page.show_pending()
             return
         self.memory_page.show_threats()  # avant l'affichage : la première ouverture analyse déjà d'elle-même
-        self.go_to(self.pages.index(self.memory_page))
+        self.go_to(self.memory_page)
 
     def show_versions(self) -> None:
         self.versions_page.show_version(VERSION)
-        self.go_to(self.pages.index(self.versions_page))
+        self.go_to(self.versions_page)
+
+    def show_settings(self, section: str) -> None:
+        self.go_to(self.settings_page)
+        self.settings_page.show_section(section)
 
     def show_startup(self) -> None:
         self.memory_page.show_startup()
-        self.go_to(self.pages.index(self.memory_page))
+        self.go_to(self.memory_page)
 
     def _confirm_update(self, token: str) -> None:
         """La fenêtre tourne : l'installateur peut s'arrêter sans remettre l'ancienne version."""
@@ -345,9 +361,12 @@ class MainWindow(QMainWindow):
         if not installer.discard_download(source) and attempts:
             QTimer.singleShot(1000, lambda: self._discard(source, attempts - 1))
 
-    def go_to(self, index: int) -> None:
-        self.nav_buttons[index].setChecked(True)
-        self.stack.setCurrentIndex(index)
+    def go_to(self, page: QWidget) -> None:
+        section = self.parents.get(page, page)
+        self.nav_buttons[self.sections.index(section)].setChecked(True)
+        if page is self.security_page:
+            page.show_overview()
+        self.stack.setCurrentWidget(page)
 
     def toggle_theme(self) -> None:
         theme.toggle(QApplication.instance())
@@ -383,6 +402,8 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     def log(self, message: str) -> None:
         self.journal_page.append(message)
+        if str(message).startswith("⚠") and any(self._alerts.values()):
+            return  # l'alerte est déjà en haut de la fenêtre
         last = [line for line in str(message).splitlines() if line.strip()]
         if last:
             self.status_label.setText(last[-1])
@@ -401,7 +422,7 @@ class MainWindow(QMainWindow):
             return
         if self.tray.available:
             def opened() -> None:
-                self.go_to(self.pages.index(page))
+                self.go_to(page)
                 if then:
                     then()
             self.tray.alert(title, text, grave, opened)
@@ -496,7 +517,7 @@ class MainWindow(QMainWindow):
 
     def _working(self) -> bool:
         """Une tâche à ne pas interrompre tourne-t-elle ? Une simple recherche de mise à jour n'en est pas une."""
-        return any(w.isRunning() and (w.parent() is not self.updates or self.updates.update)
+        return any(w.isRunning() and not getattr(w, "quiet", False) and (w.parent() is not self.updates or self.updates.update)
                    for w in self.findChildren(Worker))
 
     def quit(self) -> None:

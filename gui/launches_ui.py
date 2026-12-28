@@ -1,4 +1,4 @@
-"""Onglet Sécurité › Lancements : active Sysmon et montre chaque programme lancé, avec celui qui l'a lancé."""
+"""Protection › Lancements : active Sysmon et montre chaque programme lancé, avec celui qui l'a lancé."""
 from __future__ import annotations
 
 import threading
@@ -13,10 +13,9 @@ from core import launches, process_info
 from core.threats import RISK_DANGER, file_risks
 
 from . import theme
-from .background_ui import BackgroundPanel
 from .common import DATA_ROLE, Item, keep_position, make_table, short_path
 from .threat_ui import is_trusted
-from .widgets import Card, EmptyOr, EmptyState, TextDelegate, button, confirm, label, notice
+from .widgets import Card, EmptyOr, EmptyState, SettingRow, StateLine, TextDelegate, button, confirm, label, notice
 
 _STEPS = {"composant": "Windows installe le composant…", "reglage": "Réglage de Sysmon…", "journal": "Ouverture du journal…",
           "arret": "Arrêt de Sysmon…"}
@@ -63,16 +62,15 @@ class LaunchesPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
-        card = Card(margins=(18, 12, 18, 12), spacing=6)
-        self.sw_active = BackgroundPanel._setting(
-            card, "Enregistrer chaque lancement de programme",
+        setting = SettingRow(
+            "Enregistrer chaque lancement de programme",
             "Active Sysmon, un composant de Windows créé par Microsoft. Lympha repère alors les enchaînements d'une attaque, "
             "même très courts : un document qui ouvre une fenêtre de commandes, un script téléchargé, des sauvegardes effacées.",
             self._set_active)
-        self.status = label("", "small", wrap=True)
-        self.status.setTextFormat(Qt.TextFormat.PlainText)
-        card.layout_.addWidget(self.status)
-        layout.addWidget(card)
+        self.sw_active, self.status = setting.switch, setting.note
+        self.settings = [setting]  # affiché dans Paramètres
+        self.state = StateLine(lambda: self.main.show_settings("Protection"))
+        layout.addWidget(self.state)
 
         tools = QHBoxLayout()
         self.search = QLineEdit(placeholderText="Rechercher un programme ou une commande…")
@@ -93,7 +91,7 @@ class LaunchesPanel(QWidget):
         self.table.itemSelectionChanged.connect(self._on_selection)
         for col, width in enumerate((90, 210, 180)):
             self.table.setColumnWidth(col, width)
-        self.empty = EmptyState(theme.Glyph.SHIELD, "Enregistrement coupé", "Active l'interrupteur pour voir les lancements.")
+        self.empty = EmptyState(theme.Glyph.SHIELD, "Enregistrement coupé", "Active-le dans Paramètres pour voir les lancements.")
         self.view = EmptyOr(self.empty, self.table)
         layout.addWidget(self.view, 1)
 
@@ -171,6 +169,7 @@ class LaunchesPanel(QWidget):
             text = "Redémarre le PC, puis active l'interrupteur."
         elif self.monitor.error:
             text = f"Lecture impossible : {self.monitor.error}"
+        self.state.set(text or ("Chaque lancement est enregistré." if state == launches.ON else "L'enregistrement est éteint."))
         self.status.setText(text)
         self.status.setVisible(bool(text))
 
@@ -202,7 +201,7 @@ class LaunchesPanel(QWidget):
         elif self.monitor.state == launches.ON:
             self.empty.set("En attente", "Les prochains programmes lancés apparaîtront ici.")
         else:
-            self.empty.set("Enregistrement coupé", "Active l'interrupteur pour voir les lancements.")
+            self.empty.set("Enregistrement coupé", "Active-le dans Paramètres pour voir les lancements.")
         self.view.show_content(bool(rows))
 
     def _fill(self, rows: list[launches.Launch]) -> None:

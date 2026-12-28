@@ -1,4 +1,4 @@
-"""Page Sécurité : état de Defender, alertes à traiter et historique conservé d'une session à l'autre."""
+"""Page Protection : alertes à traiter, surveillances et historique conservé d'une session à l'autre."""
 from __future__ import annotations
 
 import os
@@ -8,7 +8,7 @@ from datetime import datetime
 
 from PySide6.QtCore import QThread, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QFrame, QHBoxLayout, QScrollArea, QStackedWidget, QVBoxLayout, QWidget
 
 from core import defender, launches, network, persistence, quarantine, reputation, usb
 from core.security import (
@@ -22,13 +22,27 @@ from .files_ui import FilesPanel
 from .launches_ui import LaunchesPanel
 from .network_ui import NetworkPanel
 from .usb_ui import UsbPanel
-from .widgets import Badge, Card, EmptyOr, EmptyState, Page, SegmentedControl, StatCard, TextDelegate, button, confirm, label
+from .widgets import Badge, Card, EmptyOr, EmptyState, LinkRow, Page, TextDelegate, button, confirm, label, set_prop
 
 LEVEL_TEXT = {RISK_CRITICAL: "Grave", RISK_DANGER: "Suspect", RISK_WARN: "À vérifier", RISK_NONE: "Information"}
 LEVEL_TONE = {RISK_CRITICAL: "danger", RISK_DANGER: "danger", RISK_WARN: "warn"}
 SOURCE = {EXCLUSION: "Defender", OFF: "Defender", VIRUS: "Defender", JOURNAL: "Defender", TASK: "Tâche planifiée",
           SERVICE: "Service", PROGRAM: "Programme actif", STARTUP: "Démarrage", USB: "USB", NETWORK: "Réseau", CPU: "Processeur",
           LAUNCH: "Lancement", SYSMON: "Sysmon", FILE: "Fichier"}
+
+OVERVIEW, ALERTS, USB_VIEW, NETWORK_VIEW, LAUNCHES_VIEW, FILES_VIEW = range(6)
+PENDING, HISTORY, ONE = "pending", "history", "one"  # ce que montre l'écran des alertes
+TITLES = {
+    OVERVIEW: ("Protection", "Lympha te prévient, Microsoft Defender te protège."),
+    PENDING: ("Alertes à traiter", "Clique sur une ligne pour décider."),
+    HISTORY: ("Historique", "Toutes les alertes, même classées."),
+    ONE: ("Alerte", "Lis le conseil, puis décide."),
+    USB_VIEW: ("Appareils USB", "Ce qui est branché ou l'a été sur ce PC."),
+    NETWORK_VIEW: ("Réseau", "Les programmes qui utilisent Internet."),
+    LAUNCHES_VIEW: ("Lancements", "Chaque programme lancé, et celui qui l'a lancé."),
+    FILES_VIEW: ("Vérifier un fichier", "Compare un fichier à une base de malwares connus, sans l'envoyer."),
+}
+SHOWN = 4  # alertes affichées sur la page ; les autres sont à un clic
 
 
 class SecurityWatch(QThread):
@@ -71,49 +85,18 @@ class SecurityPage(Page):
     alert_changed = Signal(str)
 
     def __init__(self, main):
-        super().__init__("Sécurité", "Ce qui a changé sur ton PC et qui pourrait venir d'un malware. "
-                                     "Lympha te prévient, Microsoft Defender te protège.")
+        super().__init__(*TITLES[OVERVIEW])
         self.main = main
         self.security = Security()
         self._selected: int | None = None
         self._shown = False  # première lecture terminée
+        self._mode = PENDING
+        self._rows_shown = None
+        self.set_back("Protection", self.show_overview)
 
-        self.btn_defender = button("Sécurité Windows", glyph=theme.Glyph.SHIELD,
-                                   tooltip="Ouvre Microsoft Defender pour lancer une analyse")
-        self.btn_defender.clicked.connect(self._open_defender)
         self.btn_check = button("Vérifier maintenant", glyph=theme.Glyph.REFRESH)
         self.btn_check.clicked.connect(self._check_now)
-        self.header_actions.addWidget(self.btn_defender)
         self.header_actions.addWidget(self.btn_check)
-
-        self.cards = QWidget()
-        cards = QHBoxLayout(self.cards)
-        cards.setContentsMargins(0, 0, 0, 0)
-        cards.setSpacing(14)
-        self.card_health = StatCard("Antivirus")
-        self.card_pending = StatCard("Alertes à traiter")
-        self.card_exclusions = StatCard("Exclusions de Defender")
-        self.card_items = StatCard("Tâches et services surveillés")
-        for card in (self.card_health, self.card_pending, self.card_exclusions, self.card_items):
-            card.hint.setWordWrap(True)
-            card.layout_.addStretch(1)
-            cards.addWidget(card, 1)
-        self.body.addWidget(self.cards)
-
-        toolbar = QHBoxLayout()
-        self.segments = SegmentedControl(["À traiter", "Historique", "USB", "Réseau", "Lancements", "Fichiers"])
-        self.segments.changed.connect(self._switch)
-        toolbar.addWidget(self.segments)
-        toolbar.addStretch(1)
-        self.btn_all_seen = button("Tout classer", "ghost", tooltip="Ces alertes restent dans l'historique")
-        self.btn_all_seen.clicked.connect(self._all_seen)
-        toolbar.addWidget(self.btn_all_seen)
-        btn_try = button("Essayer une notification", "ghost",
-                         tooltip="Si rien n'apparaît : Paramètres de Windows › Système › Notifications, puis autorise Lympha")
-        btn_try.clicked.connect(lambda: self.main.notify(
-            self, "Lympha : essai", "Les notifications fonctionnent. Une vraie alerte ressemblera à ceci."))
-        toolbar.addWidget(btn_try)
-        self.body.addLayout(toolbar)
 
         self.table = make_table(self.COLS)
         self.table.setItemDelegateForColumn(3, TextDelegate(self.table))
@@ -129,6 +112,8 @@ class SecurityPage(Page):
         column.setSpacing(14)
         column.addWidget(self.view, 1)
         column.addWidget(self._build_details())
+        self.filler = QWidget()  # alerte seule : la fiche reste en haut
+        column.addWidget(self.filler, 1)
         column.addWidget(label(
             "Lympha n'analyse pas le contenu des fichiers et peut se tromper. Une page vide ne garantit pas que le PC est sain : "
             "un malware avec les droits administrateur peut se cacher de Lympha.", "small", wrap=True))
@@ -136,6 +121,7 @@ class SecurityPage(Page):
         self.usb = UsbPanel(main)
         self.usb.noticed.connect(self._on_usb)
         self.stack = QStackedWidget()
+        self.stack.addWidget(self._build_overview())
         self.stack.addWidget(alerts)
         self.stack.addWidget(self.usb)
         self.network = NetworkPanel(main)
@@ -149,10 +135,57 @@ class SecurityPage(Page):
         self.stack.addWidget(self.files)
         self.body.addWidget(self.stack, 1)
 
+        for panel in (self.usb, self.network, self.launches):
+            panel.watch.polled.connect(lambda _notices: self._refresh_rows())
+        self.show_overview()
+
         self.watch = SecurityWatch(self, self.security)
         self.watch.polled.connect(self._on_polled)
         self._refresh()
         self.watch.start()
+
+    def _build_overview(self) -> QWidget:
+        content = QWidget()
+        column = QVBoxLayout(content)
+        column.setContentsMargins(6, 0, 14, 14)
+        column.setSpacing(10)
+        head = QHBoxLayout()
+        self.alerts_title = label("À traiter", "section")
+        head.addWidget(self.alerts_title, 1)
+        self.btn_all_seen = button("Tout classer", "ghost", tooltip="Ces alertes restent dans l'historique")
+        self.btn_all_seen.clicked.connect(self._all_seen)
+        head.addWidget(self.btn_all_seen)
+        column.addLayout(head)
+        self.alerts_card = Card(margins=(6, 4, 6, 4), spacing=0)
+        column.addWidget(self.alerts_card)
+        column.addSpacing(12)
+
+        column.addWidget(label("Surveillances", "section"))
+        glyph = theme.Glyph
+        self.row_defender = LinkRow(glyph.SHIELD, "Antivirus", "Microsoft Defender. Ouvre Sécurité Windows")
+        self.row_usb = LinkRow(glyph.USB, *_link(USB_VIEW))
+        self.row_network = LinkRow(glyph.NETWORK, *_link(NETWORK_VIEW))
+        self.row_launches = LinkRow(glyph.FLASH, *_link(LAUNCHES_VIEW))
+        self.row_files = LinkRow(glyph.SEARCH, *_link(FILES_VIEW))
+        self.row_history = LinkRow(glyph.JOURNAL, *_link(HISTORY))
+        self.row_defender.clicked.connect(self._open_defender)
+        for row, view in ((self.row_usb, USB_VIEW), (self.row_network, NETWORK_VIEW), (self.row_launches, LAUNCHES_VIEW),
+                          (self.row_files, FILES_VIEW)):
+            row.clicked.connect(lambda _on=False, v=view: self._open(v))
+        self.row_history.clicked.connect(lambda: self._open_alerts(HISTORY))
+        card = Card(margins=(6, 4, 6, 4), spacing=0)
+        for row in (self.row_defender, self.row_usb, self.row_network, self.row_launches, self.row_files, self.row_history):
+            card.layout_.addWidget(row)
+        column.addWidget(card)
+        self.footnote = label("", "small", wrap=True)
+        column.addWidget(self.footnote)
+        column.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(content)
+        return scroll
 
     def _build_details(self) -> QWidget:
         self.details = Card(margins=(16, 12, 16, 12), spacing=4)
@@ -203,6 +236,10 @@ class SecurityPage(Page):
     def set_busy(self, busy: bool) -> None:
         self.btn_quarantine.setEnabled(not busy)
 
+    def try_notification(self) -> None:
+        self.main.notify(self, "Lympha : essai", "Les notifications fonctionnent. Une vraie alerte ressemblera à ceci.")
+        self.main.toast("Rien n'apparaît ? Ouvre Paramètres de Windows › Système › Notifications, puis autorise Lympha.")
+
     def _check_now(self) -> None:
         self.btn_check.setEnabled(False)
         self.watch.check_now()
@@ -219,10 +256,10 @@ class SecurityPage(Page):
         more = f" Et {len(alerts) - 1} autre(s) alerte(s)." if len(alerts) > 1 else ""
         grave = worst["level"] >= RISK_CRITICAL
         self.main.notify(self, "Lympha : alerte grave" if grave else "Lympha : alerte de sécurité",
-                         f"{_cut(worst['title'], 130)}.{more} Clique ici pour décider.", grave)
+                         f"{_cut(worst['title'], 130)}.{more} Clique ici pour décider.", grave, self.show_pending)
 
     def _on_usb(self, item: usb.Notice) -> None:
-        # Une clé connue qui marche n'encombre pas l'historique : l'onglet USB compte déjà ses branchements.
+        # Une clé connue qui marche n'encombre pas l'historique : l'écran USB compte déjà ses branchements.
         blocked = item.text.startswith("Bloqué")
         if item.alert or item.level or blocked:
             self.security.add(USB, item.level, item.title, item.details, ref=item.key, key=item.key if item.alert else "")
@@ -233,9 +270,42 @@ class SecurityPage(Page):
             self.main.notify(self, "Lympha : alerte USB" if item.alert else "Lympha : USB", f"{_cut(item.title, 110)}. {item.text}",
                              False if item.alert else None, lambda: self.show_usb(item.key))
 
+    # ------------------------------------------------------------------
+    # Écrans
+    # ------------------------------------------------------------------
+    def _open(self, view: int) -> None:
+        title, subtitle = TITLES[self._mode if view == ALERTS else view]
+        self.title.setText(title)
+        self.subtitle.setText(subtitle)
+        self.show_back(view != OVERVIEW)
+        self.btn_check.setVisible(view == OVERVIEW)
+        self.stack.setCurrentIndex(view)
+
+    def show_overview(self) -> None:
+        self._selected = None
+        self._open(OVERVIEW)
+        self._refresh_rows()
+
+    def _open_alerts(self, mode: str, selected: int | None = None) -> None:
+        self._mode, self._selected = mode, selected
+        self.view.setVisible(mode != ONE)
+        self.filler.setVisible(mode == ONE)
+        self._open(ALERTS)
+        self._fill()
+
+    def show_pending(self) -> None:
+        """Ouvre l'alerte à traiter, ou la page s'il y en a plusieurs."""
+        pending = self.security.pending()
+        if len(pending) == 1:
+            self._open_alerts(ONE, pending[0]["id"])
+        else:
+            self.show_overview()
+
+    def show_alert(self, event_id: int) -> None:
+        self._open_alerts(ONE, event_id)
+
     def show_usb(self, key: str = "") -> None:
-        self.segments.buttons[2].setChecked(True)
-        self._switch(2)
+        self._open(USB_VIEW)
         self.usb.select(key.rpartition(":")[2])
 
     def _on_network(self, item: network.Notice) -> None:
@@ -253,7 +323,7 @@ class SecurityPage(Page):
         if added and not item.quiet:
             grave = item.level >= RISK_CRITICAL
             self.main.notify(self, "Lympha : alerte grave" if grave else "Lympha : alerte de sécurité",
-                             f"{_cut(item.title, 130)}. Clique ici pour décider.", grave)
+                             f"{_cut(item.title, 130)}. Clique ici pour décider.", grave, self.show_pending)
 
     def _on_file(self, check: reputation.Check) -> None:
         if check.status != reputation.ERROR:
@@ -266,25 +336,16 @@ class SecurityPage(Page):
             self._refresh()
 
     def show_file(self, path: str) -> None:
-        self.segments.buttons[5].setChecked(True)
-        self._switch(5)
+        self._open(FILES_VIEW)
         self.files.select(path)
 
     def show_network(self, path: str) -> None:
-        self.segments.buttons[3].setChecked(True)
-        self._switch(3)
+        self._open(NETWORK_VIEW)
         self.network.show_program(path)
 
     def show_launch(self, record: str) -> None:
-        self.segments.buttons[4].setChecked(True)
-        self._switch(4)
+        self._open(LAUNCHES_VIEW)
         self.launches.show_record(int(record or 0))
-
-    def _switch(self, index: int) -> None:
-        self.stack.setCurrentIndex(max(0, index - 1))
-        self.cards.setVisible(index < 2)  # les autres onglets ont leur propre résumé : la place va à la liste
-        if index < 2:
-            self._fill()
 
     # ------------------------------------------------------------------
     # Affichage
@@ -300,44 +361,92 @@ class SecurityPage(Page):
         return start + worst["title"] + (f" · et {len(pending) - 1} autre(s)" if len(pending) > 1 else "") + "."
 
     def _refresh(self) -> None:
-        s = self.security
-        text, hint, tone = {
-            defender.GOOD: ("Actif", "Windows confirme que la protection marche.", "success"),
-            defender.OFF: ("Coupé", "Réactive-le dans Sécurité Windows.", "danger"),
-            defender.POOR: ("À mettre à jour", "Ouvre Sécurité Windows.", "warn"),
-        }.get(s.health, ("—", "Windows ne donne pas l'information." if self._shown else "", ""))
-        self.card_health.set(text, hint, tone)
-        pending = s.pending()
         recent = time.time() - 86400
-        self.files.consider([e["path"] for e in s.events() if e["kind"] in WITH_PROGRAM and e["path"]
+        self.files.consider([e["path"] for e in self.security.events() if e["kind"] in WITH_PROGRAM and e["path"]
                              and e["level"] >= RISK_DANGER and (e["time"] > recent or not e["seen"])])
-        self.card_pending.set(str(len(pending)), "Rien d'inhabituel." if not pending else "Clique sur une ligne pour décider.",
-                              "danger" if pending else "success")
-        if "defender" in s.errors:
-            self.card_exclusions.set("—", "Le journal de Defender n'est pas lisible.", "warn")
-        else:
-            count = len(s.exclusions())
-            self.card_exclusions.set(str(count), "Ce que Defender ignore, d'après son journal.", "warn" if count else "")
-        total = sum(s.counts.values())
-        broken = [n for n in (persistence.TASK, persistence.SERVICE) if n in s.errors]
-        self.card_items.set(str(total) if total else "—", "Lecture incomplète." if broken else
-                            f"{s.counts[persistence.TASK]} tâches, {s.counts[persistence.SERVICE]} services et pilotes.",
-                            "warn" if broken else "")
-        self.segments.set_label(0, f"À traiter ({len(pending)})" if pending else "À traiter")
-        self.btn_all_seen.setVisible(bool(pending))
+        self._refresh_alerts()
+        self._refresh_rows()
         self._fill()
         self.alert_changed.emit(self.alert_text())
 
+    def _refresh_alerts(self) -> None:
+        pending = sorted(self.security.pending(), key=lambda e: (-e["level"], -e["time"]))
+        self.alerts_title.setText(f"À traiter ({len(pending)})" if pending else "À traiter")
+        self.btn_all_seen.setVisible(len(pending) > 1)
+        content = [(e["id"], e["title"], e["count"], e["time"], e["level"]) for e in pending], self._shown
+        if content == self._rows_shown:
+            return  # rien de neuf : ne pas recréer les lignes sous la souris
+        self._rows_shown = content
+        layout = self.alerts_card.layout_
+        while layout.count():
+            old = layout.takeAt(0).widget()
+            old.hide()
+            old.deleteLater()
+        for event in pending[:SHOWN]:
+            when = datetime.fromtimestamp(event["time"])
+            count = f", vu {event['count']} fois" if event["count"] > 1 else ""
+            row = LinkRow(theme.Glyph.SHIELD, event["title"], f"{SOURCE.get(event['kind'], '')}, {when:%d/%m à %H:%M}{count}",
+                          LEVEL_TONE.get(event["level"], ""))
+            row.set_value(LEVEL_TEXT[event["level"]], LEVEL_TONE.get(event["level"], ""))
+            row.clicked.connect(lambda _on=False, i=event["id"]: self._open_alerts(ONE, i))
+            layout.addWidget(row)
+        if len(pending) > SHOWN:
+            more = LinkRow(theme.Glyph.JOURNAL, "Voir toutes les alertes", f"{len(pending) - SHOWN} de plus dans la liste complète")
+            more.clicked.connect(lambda: self._open_alerts(PENDING))
+            layout.addWidget(more)
+        if not pending:
+            text = label("Rien à traiter : aucune alerte en attente." if self._shown else "Première vérification…", "muted", wrap=True)
+            text.setContentsMargins(12, 12, 12, 12)
+            layout.addWidget(text)
+
+    def _refresh_rows(self) -> None:
+        """Résumé de chaque surveillance, en une valeur."""
+        if not self.isVisible() or self.stack.currentIndex() != OVERVIEW:
+            return
+        s = self.security
+        text, tone = {defender.GOOD: ("Actif", "success"), defender.OFF: ("Coupé", "danger"),
+                      defender.POOR: ("À mettre à jour", "warn")}.get(s.health, ("État inconnu" if self._shown else "", ""))
+        count = len(s.exclusions())
+        if "defender" in s.errors:
+            text, tone = f"{text}, journal illisible", "danger" if tone == "danger" else "warn"
+        elif count:
+            text, tone = f"{text}, {count} exclusion{'s' if count > 1 else ''}", "danger" if tone == "danger" else "warn"
+        self.row_defender.set_value(text, tone)
+        locked = self.usb.monitor.locked
+        self.row_usb.set_value("Verrou actif" if locked else "Verrou éteint", "success" if locked else "")
+        rows = self.network.monitor.rows()
+        suspects = sum(r["level"] >= RISK_DANGER and not r["blocked"] for r in rows)
+        connected = sum(bool(r["count"]) for r in rows)
+        self.row_network.set_value(f"{suspects} à vérifier" if suspects else f"{connected} connecté{'s' if connected > 1 else ''}",
+                                   "danger" if suspects else "")
+        recording = self.launches.monitor.state == launches.ON
+        self.row_launches.set_value("Enregistrés" if recording else "Éteint", "success" if recording else "")
+        self.row_files.set_value("Automatique" if self.files.auto() else "À la demande", "success" if self.files.auto() else "")
+        events = len(s.events())
+        self.row_history.set_value(f"{events} événement{'s' if events > 1 else ''}" if events else "Vide")
+        tasks, services = s.counts[persistence.TASK], s.counts[persistence.SERVICE]
+        broken = any(n in s.errors for n in (persistence.TASK, persistence.SERVICE))
+        watched = (f"Lympha surveille aussi {tasks} tâches et {services} services et pilotes"
+                   + (" (lecture incomplète). " if broken else ". ")) if tasks + services else ""
+        self.footnote.setText(watched + "Il peut se tromper, et un malware avec les droits administrateur peut se cacher de lui.")
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._refresh_rows()
+
     def _fill(self) -> None:
-        history = self.segments.current() == 1
+        if self.stack.currentIndex() != ALERTS:
+            return
+        if self._mode == ONE:
+            self._show_event()
+            return
+        history = self._mode == HISTORY
         events = self.security.events() if history else self.security.pending()
         with keep_position(self.table):
             self._fill_table(events)
         self._on_selection()
-        if self._shown:
-            self.empty.set("Aucun événement" if history else "Rien à traiter",
-                           "Les prochains événements apparaîtront ici." if history else
-                           "Lympha surveille Defender, les tâches, les services, le réseau et les programmes actifs.")
+        self.empty.set("Aucun événement" if history else "Rien à traiter",
+                       "Les prochains événements apparaîtront ici." if history else "Toutes les alertes sont classées.")
         self.view.show_content(bool(events))
 
     def _fill_table(self, events: list[dict]) -> None:
@@ -373,6 +482,9 @@ class SecurityPage(Page):
     def _on_selection(self) -> None:
         rows = self.table.selectionModel().selectedRows()
         self._selected = self.table.item(rows[0].row(), 0).data(DATA_ROLE) if rows else None
+        self._show_event()
+
+    def _show_event(self) -> None:
         event = self._event()
         self.details.setVisible(event is not None)
         if event is None:
@@ -399,6 +511,7 @@ class SecurityPage(Page):
                LAUNCH: "Voir le lancement", SYSMON: "Ouvrir Sécurité Windows",
                FILE: "Voir l'empreinte"}.get(kind, "")
         self.btn_fix.setText(fix)
+        set_prop(self.btn_fix, "variant", "danger" if kind in (EXCLUSION, TASK, SERVICE) else "primary")  # rouge : change le PC
         self.btn_fix.setVisible(bool(fix) and (open_ or kind == EXCLUSION))
         self.btn_quarantine.setVisible(kind in (TASK, SERVICE, PROGRAM, NETWORK, CPU, LAUNCH, FILE) and event["level"] >= RISK_DANGER
                                        and quarantine.can_isolate(event["path"]))
@@ -411,6 +524,8 @@ class SecurityPage(Page):
     def _classify(self, ids: set) -> None:
         self.security.set_seen(ids)
         self._refresh()
+        if self.stack.currentIndex() == ALERTS and self._mode == ONE:
+            self.show_overview()
 
     def _all_seen(self) -> None:
         pending = self.security.pending()
@@ -478,9 +593,13 @@ class SecurityPage(Page):
     def _quarantine(self) -> None:
         event = self._event()
         if event and confirm(self, "Mettre ce programme en quarantaine ?",
-                             "Il sera arrêté et son fichier mis de côté. C'est réversible depuis Mémoire › Démarrage.",
+                             "Il sera arrêté et son fichier mis de côté. C'est réversible depuis Entretien › Démarrage de Windows.",
                              [event["path"]], "Mettre en quarantaine", danger=True):
             self.main.memory_page.isolate(event["path"])
+
+
+def _link(view) -> tuple[str, str]:
+    return TITLES[view][0], TITLES[view][1].rstrip(".")
 
 
 def _cut(text: str, size: int = 220) -> str:

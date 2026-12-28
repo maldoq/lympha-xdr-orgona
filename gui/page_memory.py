@@ -17,7 +17,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core import executor, installer, memory, process_info, quarantine, startup
+from core import activity, executor, installer, memory, process_info, quarantine, startup
+from core.activity import plural
 from core.security import PROGRAM, STARTUP
 from core.threats import RISK_CRITICAL, RISK_DANGER, RISK_WARN, norm
 from core.utils import format_size, is_admin
@@ -34,7 +35,6 @@ from .widgets import (
     EmptyState,
     GaugeCard,
     Page,
-    SegmentedControl,
     StatCard,
     Switch,
     TextDelegate,
@@ -65,11 +65,13 @@ class _WatchThread(QThread):
 class MemoryPage(Page):
     PROC_COLS = ["Processus", "Description", "Instances", "Mémoire privée", "Fenêtre", "Statut", "Chemin"]
     START_COLS = ["Programme", "Statut", "Risque", "Action", "Description", "Emplacement", "Commande"]
+    PARTS = (("Programmes ouverts", "Ce qui occupe vraiment ta RAM, et ce que tu peux fermer."),
+             ("Démarrage de Windows", "Ce qui se lance tout seul quand tu ouvres ta session."),
+             ("Applications restées actives", "Celles qui tournent encore après leur fermeture."))
     alert_changed = Signal(str)  # texte de l'alerte, vide s'il n'y en a plus
 
     def __init__(self, main):
-        super().__init__("Mémoire", "Ce qui occupe vraiment ta RAM, ce qui tourne en arrière-plan "
-                                    "et ce qui se lance au démarrage.")
+        super().__init__(*self.PARTS[0])
         self.main = main
         self.groups: list[memory.ProcessGroup] = []
         self._loaded = False
@@ -80,7 +82,9 @@ class MemoryPage(Page):
         self.header_actions.addWidget(self.btn_refresh)
 
         # Jauges
-        gauges = QHBoxLayout()
+        self.gauges = QWidget()
+        gauges = QHBoxLayout(self.gauges)
+        gauges.setContentsMargins(0, 0, 0, 0)
         gauges.setSpacing(14)
         self.ram = GaugeCard("RAM utilisée")
         self.swap = GaugeCard("Fichier d'échange")
@@ -88,7 +92,7 @@ class MemoryPage(Page):
         gauges.addWidget(self.ram, 2)
         gauges.addWidget(self.swap, 2)
         gauges.addWidget(self.stat_procs, 1)
-        self.body.addLayout(gauges)
+        self.body.addWidget(self.gauges)
         self.timer = QTimer(self, interval=2000, timeout=self._update_gauges)
         self.timer.start()
         self._update_gauges()
@@ -96,10 +100,6 @@ class MemoryPage(Page):
         # Barre d'outils
         toolbar = QHBoxLayout()
         toolbar.setSpacing(10)
-        self.segments = SegmentedControl(["Processus", "Démarrage", "Arrière-plan"])
-        self.segments.changed.connect(self._switch)
-        toolbar.addWidget(self.segments)
-        toolbar.addSpacing(6)
         self.search = QLineEdit(placeholderText="Rechercher un processus…")
         self.search.addAction(QAction(theme.icon(theme.Glyph.SEARCH, size=14), "", self.search),
                               QLineEdit.ActionPosition.LeadingPosition)
@@ -237,21 +237,25 @@ class MemoryPage(Page):
     def show_threats(self) -> None:
         """Ouvre l'onglet où se trouve l'alerte."""
         index = 0 if self._threats else 1
-        self.segments.buttons[index].setChecked(True)
-        self._switch(index)
+        self.show_part(index)
         if self._threats and self._loaded and not self.main.is_busy():
             self.refresh()
 
     def show_startup(self) -> None:
-        self.segments.buttons[1].setChecked(True)
-        self._switch(1)
+        self.show_part(1)
 
     def isolate(self, path: str) -> None:
         """Met ce programme en quarantaine, avec ses entrées de démarrage."""
         self._remove([e for e in self.startup if norm(e.target) == norm(path) and quarantine.removable(e)], [path])
 
-    def _switch(self, index: int) -> None:
+    def show_part(self, index: int) -> None:
+        """0 : programmes ouverts, 1 : démarrage, 2 : applications restées actives."""
+        self.title.setText(self.PARTS[index][0])
+        self.subtitle.setText(self.PARTS[index][1])
         self.stack.setCurrentIndex(index)
+        self._update_startup_label()
+        self.gauges.setVisible(index == 0)
+        self.btn_refresh.setVisible(index == 0)
         is_procs = index == 0
         for w in (self.search, self.only_background, self.btn_kill, self.hint):
             w.setVisible(is_procs)
@@ -319,7 +323,6 @@ class MemoryPage(Page):
         background = sum(1 for g in self.groups if not g.has_window and g.killable)
         self.stat_procs.set(str(total), f"{len(self.groups)} programmes · {background} fermables sans fenêtre")
 
-        self.segments.set_label(0, f"Processus  {len(self.groups)}")
         self._known = {e.key for e in result.startup}
         self._fill_startup(result.startup)
         self._startup_loaded = True
@@ -449,14 +452,15 @@ class MemoryPage(Page):
             self._paint_startup_row(row, enabled)
         state = "activé" if enabled else "désactivé"
         self.main.log(f"Démarrage : « {entry.name} » {state} ({entry.location})")
+        self.main.activity.add(activity.STARTUP, f"{entry.name} {state} au démarrage", "Démarrage de Windows")
         self.main.toast(f"« {entry.name} » {state} au démarrage. Effet à la prochaine ouverture de session.")
         self._update_startup_label()
         self._refresh_alert()
 
     def _update_startup_label(self) -> None:
-        enabled = sum(1 for e in self.startup if e.enabled)
-        danger = len(self._bad_entries())
-        self.segments.set_label(1, f"Démarrage  {enabled}/{len(self.startup)}" + ("  ⚠" if danger else ""))
+        if self.stack.currentIndex() == 1:
+            enabled = sum(1 for e in self.startup if e.enabled)
+            self.subtitle.setText(f"{self.PARTS[1][1]} {enabled} actifs sur {len(self.startup)}.")
 
     def _apply_filter(self) -> None:
         text = self.search.text().strip().lower()
@@ -621,6 +625,9 @@ class MemoryPage(Page):
             self._removed.update(e.key for e in entries)
 
     def _on_removed(self, result: quarantine.Result) -> None:
+        if result.entries or result.files:
+            self.main.activity.add(activity.QUARANTINE, "Éléments suspects retirés",
+                                   f"{plural(result.entries, 'entrée')} de démarrage, {plural(result.files, 'fichier')} en quarantaine")
         self._after_quarantine()
         if result.errors:
             notice(self, "Suppression incomplète", "\n".join(f"• {e}" for e in result.errors[:8]))
@@ -637,6 +644,9 @@ class MemoryPage(Page):
             self.main.run_task(quarantine.restore_last, self._on_restored, _label="Restauration…")
 
     def _on_restored(self, result: quarantine.Result) -> None:
+        if result.entries or result.files:
+            self.main.activity.add(activity.QUARANTINE, "Suppression annulée",
+                                   f"{plural(result.entries, 'entrée')} et {plural(result.files, 'fichier')} remis en place")
         self._known |= {e.key for e in startup.startup_entries()}  # restaurées par l'utilisateur : pas d'alerte
         self._after_quarantine()
         if result.errors:
@@ -689,6 +699,11 @@ class MemoryPage(Page):
 
     def _on_killed(self, report) -> None:
         self.main.log(report.summary())
+        closed = [a.source for a in report.actions if a.status == "done"]
+        if closed:
+            self.main.activity.add(activity.CLOSE, plural(len(closed), "programme", "fermé"),
+                                   f"{', '.join(closed[:3])}{'…' if len(closed) > 3 else ''}, "
+                                   f"environ {format_size(report.ram_freed)} de mémoire libérée")
         self.main.toast(f"{report.count('done')} programme(s) fermé(s), "
                         f"environ {format_size(report.ram_freed)} de RAM libérée.")
         self.refresh()

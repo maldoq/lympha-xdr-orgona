@@ -12,22 +12,26 @@ from PySide6.QtWidgets import QApplication, QWidget
 ASSETS = Path(__file__).resolve().parent / "assets"
 
 LIGHT = dict(
-    bg="#F4F5F7", surface="#FFFFFF", surface_alt="#F1F3F6", surface_alt2="#FAFBFC", sidebar="#ECEEF2",
-    border="#E2E5EA", border_strong="#C9CED6", hover="#E9ECF0", pressed="#DFE3E8", nav_active="#FFFFFF",
-    text="#1A1D23", muted="#667085", disabled="#A3AAB5", scroll="#D0D5DD",
-    accent="#2F6FEB", accent_hover="#255BD0", accent_soft="#E8F0FE", accent_disabled="#A9C2F5", accent_text="#FFFFFF",
-    danger="#C4320A", danger_bg="#FEECEB", danger_btn="#D92D20", danger_btn_hover="#B42318",
-    warn="#B54708", warn_bg="#FEF0C7", success="#067647", success_bg="#DCFAE6",
-    selection="#DCE7FD", toast_bg="#1F2937", toast_text="#F9FAFB", icon="#5D6675",
+    bg="#E8ECF2", surface="#EFF2F7", surface_alt="#E0E5ED", surface_alt2="#E9EDF3", sidebar="#E8ECF2",
+    border="#D9DFE8", border_strong="#B4BDCB", hover="#DEE4ED", pressed="#D3DAE5",
+    text="#1F2530", muted="#566070", disabled="#8E97A5", scroll="#BEC6D3",
+    accent="#245FD6", accent_btn="#2F6FEB", accent_hover="#255BD0", accent_soft="#D9E5FB", accent_disabled="#A3BCEE",
+    accent_text="#FFFFFF", danger="#B42D0A", danger_bg="#FAE0DC", danger_btn="#D92D20", danger_btn_hover="#B42318",
+    warn="#8A5200", warn_bg="#FAE8C3", success="#0B6B43", success_bg="#CFEEDD",
+    selection="#CFDFFB", toast_bg="#1F2937", toast_text="#F9FAFB", icon="#566070",
+    edge="#F7F9FC", btn_edge="#CDD5E1", btn_top="#F6F8FB", btn_bottom="#E6EAF1",  # relief : arête et dégradé
+    shade="#70788CA8", light="#E6FFFFFF", well="#DDE3EC",                         # ombre, reflet, fond d'un creux
 )
 DARK = dict(
-    bg="#141619", surface="#1C1F24", surface_alt="#24282E", surface_alt2="#1F2227", sidebar="#17191D",
-    border="#2C3138", border_strong="#3D434C", hover="#262A31", pressed="#2E333B", nav_active="#262A31",
-    text="#E7E9EC", muted="#9AA3AE", disabled="#5F6670", scroll="#3A4049",
-    accent="#5B8DEF", accent_hover="#76A0F2", accent_soft="#1E2A40", accent_disabled="#33476B", accent_text="#FFFFFF",
-    danger="#F97066", danger_bg="#3B1D1B", danger_btn="#D92D20", danger_btn_hover="#B42318",
-    warn="#FDB022", warn_bg="#3A2C12", success="#47CD89", success_bg="#173326",
-    selection="#24365A", toast_bg="#E7E9EC", toast_text="#141619", icon="#A3ABB6",
+    bg="#1D2026", surface="#23272E", surface_alt="#2B3038", surface_alt2="#262A32", sidebar="#1D2026",
+    border="#30353E", border_strong="#4C535F", hover="#2C313A", pressed="#1A1D22",
+    text="#ECEEF2", muted="#A3A9B5", disabled="#6B727E", scroll="#474E5A",
+    accent="#7AA5FF", accent_btn="#3D72DD", accent_hover="#4F83EC", accent_soft="#263352", accent_disabled="#33476B",
+    accent_text="#FFFFFF", danger="#F97066", danger_bg="#3B2224", danger_btn="#D92D20", danger_btn_hover="#B42318",
+    warn="#F5B04A", warn_bg="#3A301D", success="#4CCB8F", success_bg="#1E382E",
+    selection="#2B3C60", toast_bg="#E7E9EC", toast_text="#141619", icon="#A9B0BC",
+    edge="#2C313A", btn_edge="#3B424D", btn_top="#2E333C", btn_bottom="#252931",
+    shade="#6E000000", light="#0CFFFFFF", well="#181B20",
 )
 
 _state: dict = {"mode": "light", "tokens": LIGHT}
@@ -38,16 +42,20 @@ QWidget { color: $text; }
 QToolTip { background: $surface; color: $text; border: 1px solid $border; padding: 6px 8px; border-radius: 6px; }
 
 /* ---- Barre latérale ---- */
-QFrame#sidebar { background: $sidebar; border: none; border-right: 1px solid $border; }
+QFrame#sidebar { background: $sidebar; border: none; }
 QLabel#appName { font-size: 15pt; font-weight: 700; }
 QFrame#prompt { background: $surface; border: 1px solid $border_strong; border-radius: 12px; }
 QLabel#appTag { color: $muted; font-size: 9pt; }
 QLabel#projectCode { color: $muted; border: 1px solid $border; border-radius: 6px; padding: 1px 6px;
                      font-size: 8pt; font-weight: 600; }
-QPushButton#nav { text-align: left; padding: 9px 12px; border: none; border-radius: 8px;
+QPushButton#nav { text-align: left; padding: 9px 12px; border: 1px solid transparent; border-radius: 10px;
                   background: transparent; color: $muted; font-weight: 500; }
 QPushButton#nav:hover { background: $hover; color: $text; }
-QPushButton#nav:checked { background: $nav_active; color: $text; font-weight: 600; border: 1px solid $border; }
+QPushButton#nav:checked { background: transparent; color: $accent; font-weight: 600; }
+QPushButton#nav:focus { border-color: $accent; }
+
+QPushButton#linkRow { border: none; border-radius: 8px; background: transparent; text-align: left; padding: 0; }
+QPushButton#linkRow:hover, QPushButton#linkRow:focus { background: $hover; }
 
 /* ---- Textes ---- */
 QLabel[role="title"] { font-size: 19pt; font-weight: 700; }
@@ -60,6 +68,7 @@ QLabel[role="stat"][tone="success"] { color: $success; }
 QLabel[role="section"] { font-size: 11pt; font-weight: 600; }
 QLabel[role="section"][tone="success"] { color: $success; }
 QLabel[role="section"][tone="danger"] { color: $danger; }
+QLabel[role="section"][tone="warn"] { color: $warn; }
 QLabel[role="rowTitle"] { font-weight: 600; }
 QLabel[role="rowValue"] { font-weight: 600; }
 QLabel[role="small"] { color: $muted; font-size: 9pt; }
@@ -77,43 +86,48 @@ QLabel[role="badge"][tone="success"] { background: $success_bg; color: $success;
 QLabel[role="badge"][tone="accent"] { background: $accent_soft; color: $accent; }
 
 /* ---- Boutons ---- */
-QPushButton { background: $surface; border: 1px solid $border; border-radius: 8px; padding: 7px 16px; color: $text; }
+QPushButton { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 $btn_top, stop:1 $btn_bottom);
+              border: 1px solid $btn_edge; border-radius: 10px; padding: 7px 16px; color: $text; }
+QPushButton:focus { border-color: $accent; }
 QPushButton:hover { background: $hover; }
 QPushButton:pressed { background: $pressed; }
 QPushButton:disabled { color: $disabled; background: $surface_alt; border-color: $border; }
-QPushButton[variant="primary"] { background: $accent; border: 1px solid $accent; color: $accent_text; font-weight: 600; }
+QPushButton[variant="primary"] { background: $accent_btn; border: 1px solid $accent_btn; color: $accent_text; font-weight: 600; }
 QPushButton[variant="primary"]:hover { background: $accent_hover; border-color: $accent_hover; }
 QPushButton[variant="primary"]:disabled { background: $accent_disabled; border-color: $accent_disabled; color: $accent_text; }
 QPushButton[variant="danger"] { background: $danger_btn; border: 1px solid $danger_btn; color: #FFFFFF; font-weight: 600; }
 QPushButton[variant="danger"]:hover { background: $danger_btn_hover; border-color: $danger_btn_hover; }
 QPushButton[variant="danger"]:disabled { background: $surface_alt; border-color: $border; color: $disabled; }
-QPushButton[variant="ghost"] { background: transparent; border: none; color: $muted; padding: 7px 10px; }
+QPushButton[variant="ghost"] { background: transparent; border: 1px solid transparent; color: $muted; padding: 6px 9px; }
+QPushButton[variant="ghost"]:focus { border-color: $accent; }
 QPushButton[variant="ghost"]:hover { background: $hover; color: $text; }
 QPushButton[variant="ghost"]:disabled { background: transparent; color: $disabled; }
 QPushButton[variant="chip"] { border-radius: 14px; padding: 4px 16px; min-height: 20px; }
 QPushButton[variant="chip"]:checked { background: $accent_soft; border-color: $accent; color: $accent; }
-QFrame#segmented { background: $surface_alt; border-radius: 9px; border: 1px solid $border; }
+QFrame#segmented { background: transparent; border: none; }
 QPushButton[variant="segment"] { border: none; background: transparent; border-radius: 7px; padding: 5px 14px; color: $muted; }
 QPushButton[variant="segment"]:hover { color: $text; }
-QPushButton[variant="segment"]:checked { background: $surface; color: $text; font-weight: 600; }
+QPushButton[variant="segment"]:checked { background: $btn_top; color: $text; font-weight: 600; }
 
 /* ---- Cartes ---- */
 QFrame#separator { background: $border; border: none; }
-QFrame#card { background: $surface; border: 1px solid $border; border-radius: 12px; }
-QFrame#row { background: $surface; border: 1px solid $border; border-radius: 10px; }
+QFrame#card { background: $surface; border: 1px solid $edge; border-radius: 16px; }
+QFrame#card[clickable="true"]:hover { border-color: $border_strong; }
+QFrame#card[clickable="true"]:focus { border-color: $accent; }
+QFrame#row { background: $surface; border: 1px solid $edge; border-radius: 14px; }
 QFrame#row:hover { border-color: $border_strong; }
 QFrame#row[checked="true"] { border-color: $accent; }
-QFrame#banner { background: $accent_soft; border: none; border-radius: 10px; }
-QFrame#alert { background: $danger_bg; border: 1px solid $danger; border-radius: 10px; }
+QFrame#banner { background: $accent_soft; border: none; border-radius: 14px; }
+QFrame#alert { background: $danger_bg; border: 1px solid $danger; border-radius: 14px; }
 QFrame#alert[tone="warn"] { background: $warn_bg; border-color: $warn; }
 QFrame#alert QLabel { color: $danger; font-weight: 600; background: transparent; }
 QFrame#alert QLabel[tone="warn"] { color: $warn; }
-QFrame#statusStrip { background: $surface; border: none; border-top: 1px solid $border; }
+QFrame#statusStrip { background: $bg; border: none; }
 QFrame#toast { background: $toast_bg; border-radius: 10px; }
 QFrame#toast QLabel { color: $toast_text; }
 
 /* ---- Champs ---- */
-QLineEdit { background: $surface; border: 1px solid $border; border-radius: 8px; padding: 6px 10px;
+QLineEdit { background: $well; border: 1px solid $border; border-radius: 8px; padding: 6px 10px;
             selection-background-color: $accent; selection-color: $accent_text; }
 QLineEdit:focus { border-color: $accent; }
 QPlainTextEdit#patterns { background: $surface; border: 1px solid $border; border-radius: 8px; padding: 6px; }
@@ -123,7 +137,7 @@ QListWidget#folders { background: $surface; border: 1px solid $border; border-ra
 QListWidget#folders::item { padding: 6px 8px; border-radius: 6px; }
 QListWidget#folders::item:hover { background: $hover; }
 QListWidget#folders::item:selected { background: $selection; color: $text; }
-QSpinBox, QComboBox { background: $surface; border: 1px solid $border; border-radius: 7px; padding: 3px 8px;
+QSpinBox, QComboBox { background: $well; border: 1px solid $border; border-radius: 7px; padding: 3px 8px;
                       min-height: 20px; selection-background-color: $accent; selection-color: $accent_text; }
 QSpinBox:focus, QComboBox:focus, QComboBox:on { border-color: $accent; }
 QSpinBox[tone="warn"] { border-color: $warn; color: $warn; }
@@ -151,11 +165,11 @@ QCheckBox { spacing: 8px; background: transparent; }
 QCheckBox::indicator, QTableView::indicator { width: 16px; height: 16px; border-radius: 5px;
                                               border: 1px solid $border_strong; background: $surface; }
 QCheckBox::indicator:hover, QTableView::indicator:hover { border-color: $accent; }
-QCheckBox::indicator:checked, QTableView::indicator:checked { background: $accent; border-color: $accent; image: url($check); }
+QCheckBox::indicator:checked, QTableView::indicator:checked { background: $accent_btn; border-color: $accent_btn; image: url($check); }
 QCheckBox::indicator:disabled { background: $surface_alt; border-color: $border; }
 
 /* ---- Tableaux ---- */
-QTableView { background: $surface; border: 1px solid $border; border-radius: 12px; gridline-color: transparent;
+QTableView { background: $surface; border: 1px solid $border; border-radius: 14px; gridline-color: transparent;
              alternate-background-color: $surface_alt2; selection-background-color: $selection;
              selection-color: $text; outline: 0; }
 QTableView::item { padding: 0 10px; border: none; }
@@ -175,7 +189,7 @@ QScrollBar::handle { background: $scroll; border-radius: 3px; min-height: 30px; 
 QScrollBar::handle:hover { background: $border_strong; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: none; }
-QProgressBar { background: $surface_alt; border: none; border-radius: 4px; max-height: 8px; min-height: 8px; }
+QProgressBar { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 $well, stop:1 $surface_alt); border: none; border-radius: 4px; max-height: 8px; min-height: 8px; }
 QProgressBar::chunk { background: $accent; border-radius: 4px; }
 QProgressBar[tone="warn"]::chunk { background: $warn; }
 QProgressBar[tone="danger"]::chunk { background: $danger; }
@@ -264,6 +278,9 @@ def set_titlebar_theme(widget: QWidget) -> None:
 # Icônes : glyphes de la police Segoe Fluent Icons (Windows 11) / MDL2 (Windows 10)
 # ----------------------------------------------------------------------
 class Glyph:
+    USB = "\uE88E"
+    NETWORK = "\uE774"
+    HOME = "\uE80F"
     UPDATE = "\uE896"
     NOTES = "\uE8A5"
     ADD = "\uE710"

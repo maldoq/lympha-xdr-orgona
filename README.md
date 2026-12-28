@@ -31,7 +31,7 @@ remplace `config/rules.toml` s'il existe : mets-y tes règles personnelles.
 
 ## Mises à jour
 
-Lympha cherche une nouvelle version sur GitHub une fois par jour au plus (désactivable dans « Mises à jour »). Rien ne
+Lympha cherche une nouvelle version sur GitHub une fois par jour au plus (désactivable dans **Paramètres**). Rien ne
 s'installe sans clic. Chaque version est signée (Ed25519) : Lympha refuse un fichier modifié, mal signé ou plus ancien.
 Si la nouvelle version ne démarre pas, l'ancienne est remise en place.
 
@@ -59,13 +59,24 @@ La clé privée reste sur le PC de l'éditeur, chiffrée par une phrase secrète
 
 ## Principes
 
-- **Analyser d'abord** : chaque onglet montre ce qui va se passer ; rien n'est modifié sans « Nettoyer » / « Ranger » + confirmation.
+- **Analyser d'abord** : chaque page montre ce qui va se passer ; rien n'est modifié sans « Nettoyer » / « Ranger » + confirmation.
 - **Aucun écrasement** : un doublon devient `nom (1).ext`.
-- **Rangement annulable** : chaque rangement est journalisé dans `%LOCALAPPDATA%\Lympha\journal`.
+- **Rangement annulable** : chaque rangement est journalisé dans `%LOCALAPPDATA%\Lympha\journal`. Le dernier s'annule
+  depuis **Rangement** ou **Activité**.
 - **Jamais de suppression d'un fichier non classé** : il reste en place et apparaît en gris.
 - Les jonctions et liens symboliques ne sont jamais suivis, et les dossiers racine (Documents, Bureau, `C:\`…) sont refusés comme cible de nettoyage.
 
-## Sécurité
+## Pages
+
+- **Accueil** : état du PC et actions conseillées.
+- **Protection** : alertes à traiter, puis antivirus, USB, réseau, lancements et vérification d'un fichier.
+- **Entretien** : nettoyage du disque, programmes ouverts, démarrage, applications restées actives, fiche du PC.
+- **Rangement** : fichiers à ranger selon tes règles.
+- **Activité** : alertes, nettoyages, rangements et fermetures, jour par jour. Gardé sur le PC, dans
+  `%LOCALAPPDATA%\Lympha\activite.json`.
+- **Paramètres** : tous les réglages.
+
+## Protection
 
 Première partie de l'EDR. Lympha **prévient**, Microsoft Defender **protège** : il faut garder les deux.
 
@@ -73,7 +84,7 @@ Première partie de l'EDR. Lympha **prévient**, Microsoft Defender **protège**
 - **Tâches planifiées, services et pilotes** : comparés toutes les 2 minutes à la lecture précédente.
 - **Programmes** : nom, emplacement et signature numérique, vérifiée sur le PC sans rien envoyer.
 
-Une alerte déclenche une notification Windows et reste dans **Sécurité › À traiter**. L'historique est gardé dans
+Une alerte déclenche une notification Windows et reste dans **Protection › À traiter**. L'historique est gardé dans
 `%LOCALAPPDATA%\Lympha\securite.json`. Rien n'est retiré, désactivé ou mis en quarantaine sans clic.
 
 Limites : pas d'analyse du contenu des fichiers ni de pilote dans le noyau de Windows. Un malware administrateur peut donc
@@ -81,7 +92,7 @@ arrêter Lympha ou lui échapper, et une action très rapide est vue après coup
 
 ## USB
 
-**Sécurité › USB** liste les appareils USB, y compris ceux intégrés au PC, et garde l'historique des branchements.
+**Protection › Appareils USB** liste les appareils USB, y compris ceux intégrés au PC, et garde l'historique des branchements.
 
 - **Verrou USB** : désactive les pilotes de stockage USB et interdit d'en installer un nouveau (règle `DenyDeviceIDs`).
   Une clé branchée reste inaccessible, même quand Lympha est fermé. « Autoriser cette fois » vaut jusqu'à son débranchement.
@@ -95,7 +106,7 @@ en même temps peut passer. Le blocage d'une clé jamais vue n'a pas été véri
 
 ## Réseau et processeur
 
-**Sécurité › Réseau** liste les programmes qui parlent à Internet, lus toutes les 3 secondes sans droits administrateur.
+**Protection › Réseau** liste les programmes qui parlent à Internet, lus toutes les 3 secondes sans droits administrateur.
 
 - Alerte si un programme sans signature reconnue contacte un port de minage, si un outil de Windows souvent détourné
   (`mshta`, `wscript`, `regsvr32`…) va sur Internet, ou si une fenêtre de commandes utilise un port inhabituel.
@@ -108,7 +119,7 @@ qui passe par le port 443 ressemble à un site ordinaire ; le minage sur la cart
 
 ## Lancements (Sysmon)
 
-**Sécurité › Lancements** active, avec l'accord administrateur,
+**Protection › Lancements** active, avec l'accord administrateur,
 [Sysmon](https://learn.microsoft.com/en-us/windows/security/operating-system-security/sysmon/overview), composant de
 Windows 11 désactivé par défaut. Il enregistre chaque lancement de programme ; Lympha y cherche les enchaînements
 typiques d'une attaque (`core/launches.py`).
@@ -121,7 +132,7 @@ typiques d'une attaque (`core/launches.py`).
 
 ## Fichiers (empreintes)
 
-**Sécurité › Fichiers** compare l'empreinte SHA-256 d'un fichier au
+**Protection › Vérifier un fichier** compare l'empreinte SHA-256 d'un fichier au
 [Malware Hash Registry](https://hash.cymru.com/) de Team Cymru, gratuit pour un usage non commercial (`core/reputation.py`).
 
 - La recherche passe par le DNS de Windows, sans chiffrement. Le fichier et son nom ne sortent jamais du PC.
@@ -130,7 +141,7 @@ typiques d'une attaque (`core/launches.py`).
 
 ## Arrière-plan
 
-- La croix garde Lympha près de l'horloge (réglable dans **Mémoire › Arrière-plan**). Clic droit › **Quitter** l'arrête.
+- La croix garde Lympha près de l'horloge (réglable dans **Paramètres**). Clic droit › **Quitter** l'arrête.
   `--background` le lance sans fenêtre, et relancer le raccourci réveille l'instance déjà ouverte.
 - **Me demander quand une application fermée continue de tourner** (désactivé par défaut) : Lympha attend 15 secondes sans
   fenêtre et sans activité, puis pose la question. Sans réponse, rien n'est fermé. Windows, les programmes protégés et
@@ -157,11 +168,11 @@ Rien ne bouge avant « Ranger ».
 - `TYPE` ∈ `CM TD TP EXAM DEVOIR PROJET` → sous-dossiers `Cours TD TP Examens Devoirs Projets`.
 - Le fichier garde son nom complet une fois rangé.
 - Les codes (cours, organisations, catégories) sont traduits en noms de dossiers. Un code inconnu devient le nom du
-  dossier tel quel. Pour un nouveau cours : **Rangement › Configurer**, règle « Cours », « Ajouter une ligne ».
+  dossier tel quel. Pour un nouveau cours : **Paramètres › Règles de rangement**, règle « Cours », « Ajouter une ligne ».
 
 ## Configurer le rangement
 
-**Rangement › Configurer** permet de créer, modifier, ordonner ou mettre en pause les règles, de choisir les dossiers
+**Paramètres › Règles de rangement** permet de créer, modifier, ordonner ou mettre en pause les règles, de choisir les dossiers
 analysés et les fichiers ignorés, et d'essayer un nom de fichier sans rien déplacer. Le fichier précédent est copié dans
 `%LOCALAPPDATA%\Lympha\sauvegardes` à chaque enregistrement (les 10 derniers sont gardés). Seule la section
 `[organizer]` est réécrite, commentaires compris. Le reste (nettoyage, mémoire) se règle dans le fichier.
@@ -176,10 +187,10 @@ core/       moteur : cleaner, memory, startup, machine, organizer, updater (mise
             persistence (tâches planifiées et services), signature (signature numérique),
             usb (appareils, verrou et blocage),
             threats (règles d'alerte), process_info (descriptions), quarantine (retrait réversible),
-            leftovers (applications fermées encore actives), instance (une seule fenêtre),
+            activity (historique des actions), leftovers (applications fermées encore actives), instance (une seule fenêtre),
             executor (exécution + annulation), config, rules_editor (règles modifiées depuis l'interface)
 gui/        interface PySide6 : app (fenêtre + barre latérale), page_* (une par écran),
-            widgets (cartes, badges, confirmations), theme (clair/sombre, icônes Segoe Fluent)
+            widgets (cartes, badges, confirmations), theme (clair/sombre, icônes Segoe Fluent), relief (ombres douces)
 config/     rules.toml : cibles de nettoyage, processus protégés, sources et règles de rangement
 tools/      release.py : clé de signature et publication des versions
 tests/      tests automatiques (sécurité, USB, mises à jour, installation, raccourcis, règles)

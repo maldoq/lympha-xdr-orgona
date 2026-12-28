@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import theme
+from . import relief, theme
 from .common import SORT_ROLE
 
 
@@ -62,7 +62,37 @@ def button(text: str, variant: str | None = None, glyph: str | None = None, tool
     if tooltip:
         btn.setToolTip(tooltip)
     btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    if variant in (None, "primary", "danger"):
+        relief.raised(btn, relief.BUTTON)
     return btn
+
+
+class ElidedLabel(QLabel):
+    """Texte sur une ligne, coupé par « … » s'il manque de place. Jamais interprété : il peut venir d'un malware."""
+
+    def __init__(self, text: str, role: str):
+        super().__init__()
+        self.setProperty("role", role)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setText(text)
+
+    def setText(self, text: str) -> None:
+        self._full = " ".join(text.split())
+        self._cut()
+
+    def _cut(self) -> None:
+        shown = self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight, max(self.width(), 40))
+        super().setText(shown)
+        self.setToolTip(self._full[:500] if shown != self._full else "")
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._cut()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._cut()  # la police du thème n'est connue qu'à l'affichage
 
 
 class Badge(QLabel):
@@ -85,6 +115,16 @@ class Card(QFrame):
         self.layout_ = QVBoxLayout(self)
         self.layout_.setContentsMargins(*margins)
         self.layout_.setSpacing(spacing)
+        relief.raised(self)
+
+    @staticmethod
+    def column(*widgets: QWidget) -> QVBoxLayout:
+        """Textes empilés, serrés."""
+        column = QVBoxLayout()
+        column.setSpacing(1)
+        for widget in widgets:
+            column.addWidget(widget)
+        return column
 
 
 class StatCard(Card):
@@ -149,15 +189,18 @@ class Page(QWidget):
 
     def __init__(self, title: str, subtitle: str):
         super().__init__()
+        self.setProperty("reliefHost", True)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(32, 26, 32, 20)
         outer.setSpacing(18)
+        self.outer = outer
 
         header = QHBoxLayout()
         header.setSpacing(10)
         titles = QVBoxLayout()
         titles.setSpacing(2)
-        titles.addWidget(label(title, "title"))
+        self.title = label(title, "title")
+        titles.addWidget(self.title)
         self.subtitle = label(subtitle, "subtitle", wrap=True)
         titles.addWidget(self.subtitle)
         header.addLayout(titles, 1)
@@ -171,6 +214,21 @@ class Page(QWidget):
         self.body.setSpacing(14)
         outer.addLayout(self.body, 1)
 
+    def set_back(self, text: str, action) -> QPushButton:
+        """Page ouverte depuis une autre : bouton de retour au-dessus du titre."""
+        btn = button(f"‹  {text}", "ghost")
+        btn.setAccessibleName(f"Retour à {text}")
+        btn.clicked.connect(lambda: action())
+        self.outer.insertWidget(0, btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self._back = btn
+        self.show_back(True)
+        return btn
+
+    def show_back(self, visible: bool) -> None:
+        self._back.setVisible(visible)
+        self.outer.setContentsMargins(32, 12 if visible else 26, 32, 20)
+        self.outer.setSpacing(12 if visible else 18)
+
 
 class SegmentedControl(QFrame):
     changed = Signal(int)
@@ -178,6 +236,7 @@ class SegmentedControl(QFrame):
     def __init__(self, labels: list[str]):
         super().__init__()
         self.setObjectName("segmented")
+        relief.sunken(self)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(3, 3, 3, 3)
         layout.setSpacing(2)
@@ -400,7 +459,7 @@ class Switch(QAbstractButton):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        off, on = QColor(t["border_strong"]), QColor(t["accent"])
+        off, on = QColor(t["border_strong"]), QColor(t["accent_btn"])
         track = QColor(
             int(off.red() + (on.red() - off.red()) * self._pos),
             int(off.green() + (on.green() - off.green()) * self._pos),
@@ -417,6 +476,93 @@ class Switch(QAbstractButton):
         x = 3 + self._pos * (self.W - self.H)
         painter.drawEllipse(QRectF(x, 3, self.H - 6, self.H - 6))
         painter.end()
+
+
+class SettingRow(QWidget):
+    """Un réglage : titre, explication et interrupteur. ``note`` : état passager, comme une installation en cours."""
+
+    def __init__(self, title: str, text: str, action):
+        super().__init__()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(12, 10, 12, 10)
+        row.setSpacing(16)
+        texts = QVBoxLayout()
+        texts.setSpacing(1)
+        texts.addWidget(label(title, "rowTitle", wrap=True))
+        texts.addWidget(label(text, "small", wrap=True))
+        self.note = label("", "small", wrap=True)
+        self.note.setTextFormat(Qt.TextFormat.PlainText)
+        set_prop(self.note, "tone", "warn")
+        self.note.hide()
+        texts.addWidget(self.note)
+        self.switch = Switch()
+        self.switch.setAccessibleName(title)
+        self.switch.toggled.connect(action)
+        row.addLayout(texts, 1)
+        row.addWidget(self.switch)
+
+
+class LinkRow(QPushButton):
+    """Ligne cliquable qui mène à une autre page : icône, titre, explication, valeur."""
+
+    def __init__(self, glyph: str, title: str, text: str, tone: str = ""):
+        super().__init__()
+        self._tone = tone
+        self.setObjectName("linkRow")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName(title)
+        self.setAccessibleDescription(text)
+        self.setFixedHeight(58)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(12, 0, 12, 0)
+        row.setSpacing(14)
+        self._glyph, self.icon_label = glyph, QLabel()
+        texts = QVBoxLayout()
+        texts.setSpacing(1)
+        texts.addStretch(1)
+        texts.addWidget(ElidedLabel(title, "rowTitle"))
+        self.hint = ElidedLabel(text, "small")
+        texts.addWidget(self.hint)
+        texts.addStretch(1)
+        self.value = label("", "small")
+        chevron = label("›", "muted")
+        row.addWidget(self.icon_label)
+        row.addLayout(texts, 1)
+        row.addWidget(self.value)
+        row.addWidget(chevron)
+        for child in self.findChildren(QLabel):
+            child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._paint_icon()
+
+    def _paint_icon(self) -> None:
+        color = theme.tokens()[self._tone] if self._tone else None
+        self.icon_label.setPixmap(theme.pixmap(self._glyph, color, 20))
+
+    def set_value(self, text: str, tone: str = "") -> None:
+        self.value.setText(text)
+        set_prop(self.value, "tone", tone)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._paint_icon()  # le thème a pu changer
+
+
+class StateLine(QWidget):
+    """Rappel d'un réglage là où il compte, avec un bouton vers Paramètres."""
+
+    def __init__(self, action):
+        super().__init__()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.text = label("", "small", wrap=True)
+        self.text.setTextFormat(Qt.TextFormat.PlainText)
+        btn = button("Paramètres", "ghost", glyph=theme.Glyph.SETTINGS)
+        btn.clicked.connect(lambda: action())
+        row.addWidget(self.text, 1)
+        row.addWidget(btn)
+
+    def set(self, text: str) -> None:
+        self.text.setText(text)
 
 
 class FlashButton(QPushButton):

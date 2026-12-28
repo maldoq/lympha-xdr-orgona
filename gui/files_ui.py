@@ -1,4 +1,4 @@
-"""Onglet Sécurité › Fichiers : compare l'empreinte d'un fichier à une base de malwares connus."""
+"""Protection › Fichiers : compare l'empreinte d'un fichier à une base de malwares connus."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -12,10 +12,9 @@ from core import quarantine, reputation
 from core.threats import RISK_DANGER, norm
 
 from . import theme
-from .background_ui import BackgroundPanel
 from .common import DATA_ROLE, Item, keep_position, make_table, short_path
 from .threat_ui import is_trusted
-from .widgets import Card, EmptyOr, EmptyState, TextDelegate, button, confirm, label
+from .widgets import Card, EmptyOr, EmptyState, SettingRow, StateLine, TextDelegate, button, confirm, label
 
 _AUTO, _CONSENT = "files/auto", "files/consent"
 _PRIVACY = ["Seule l'empreinte sort du PC : un code calculé à partir du contenu. Ni le fichier, ni son nom.",
@@ -42,13 +41,15 @@ class FilesPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
-        card = Card(margins=(18, 12, 18, 12), spacing=6)
-        self.sw_auto = BackgroundPanel._setting(
-            card, "Vérifier les fichiers suspects automatiquement",
+        setting = SettingRow(
+            "Vérifier les fichiers suspects automatiquement",
             "Quand Lympha trouve un programme suspect, il compare son empreinte à la base de malwares de Team Cymru, qui réunit "
             "les résultats de plus de 30 antivirus. Le fichier lui-même n'est jamais envoyé.", self._set_auto)
+        self.sw_auto = setting.switch
         self.sw_auto.set_silent(self.auto())
-        layout.addWidget(card)
+        self.settings = [setting]  # affiché dans Paramètres
+        self.state = StateLine(lambda: self.main.show_settings("Protection"))
+        layout.addWidget(self.state)
 
         tools = QHBoxLayout()
         self.btn_choose = button("Vérifier un fichier…", "primary", glyph=theme.Glyph.SEARCH)
@@ -115,6 +116,7 @@ class FilesPanel(QWidget):
         QSettings().setValue(_AUTO, on)
         if on:
             QSettings().setValue(_CONSENT, True)
+        self._update_status()
         self.main.log(f"Fichiers : vérification automatique {'activée' if on else 'arrêtée'}.")
 
     def consider(self, paths: list[str]) -> None:
@@ -179,6 +181,8 @@ class FilesPanel(QWidget):
         self.checked.emit(check)
 
     def _update_status(self) -> None:
+        self.state.set("Les programmes suspects sont vérifiés automatiquement." if self.auto()
+                       else "Vérification automatique éteinte : Lympha ne vérifie que les fichiers que tu choisis.")
         count = self.checker.waiting()
         self.status.setText(f"Vérification de {count} fichier{'s' if count > 1 else ''}…" if count else "ou dépose-le ici")
 
@@ -246,7 +250,7 @@ class FilesPanel(QWidget):
         check = self._check()
         if check and confirm(self, "Mettre ce fichier en quarantaine ?",
                              "S'il est en cours d'utilisation, il sera arrêté. Son fichier est mis de côté : c'est réversible depuis "
-                             "Mémoire › Démarrage.", [check.path], "Mettre en quarantaine", danger=True):
+                             "Entretien › Démarrage de Windows.", [check.path], "Mettre en quarantaine", danger=True):
             self.main.memory_page.isolate(check.path)
 
     def _clear(self) -> None:

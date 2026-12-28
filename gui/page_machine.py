@@ -22,9 +22,7 @@ from core.utils import format_size
 
 from . import theme
 from .common import Worker
-from .widgets import Badge, Card, EmptyOr, EmptyState, GaugeCard, Page, SegmentedControl, StatCard, button, label, set_prop
-
-FAMILIES = [None, machine.HARDWARE, machine.SYSTEM]
+from .widgets import Badge, Card, EmptyOr, EmptyState, GaugeCard, Page, StatCard, button, label, set_prop
 
 
 def _screens() -> machine.Section:
@@ -92,7 +90,7 @@ class SectionCard(Card):
 
 class MachinePage(Page):
     def __init__(self, main):
-        super().__init__("Machine", "Tout ce qu'il y a dans ce PC, du matériel au système. Lecture seule.")
+        super().__init__("Fiche du PC", "Tout ce qu'il y a dans ce PC, du matériel au système. Lecture seule.")
         self.main = main
         self.sections: list[machine.Section] = []
         self._worker: Worker | None = None
@@ -117,10 +115,6 @@ class MachinePage(Page):
         self.body.addLayout(live)
         psutil.cpu_percent(None)  # première mesure : sert de référence à la suivante
         self.timer = QTimer(self, interval=2000, timeout=self._update_live)
-
-        self.filter = SegmentedControl(["Tout", machine.HARDWARE, machine.SYSTEM])
-        self.filter.changed.connect(lambda _i: self._populate())
-        self.body.addWidget(self.filter)
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -173,6 +167,7 @@ class MachinePage(Page):
         self.btn_refresh.setText("Lecture…")
         self._reader = machine.MachineReader()
         worker = Worker(self._reader.read, (), {}, self)
+        worker.quiet = True  # simple lecture, interrompue par shutdown : n'empêche pas de quitter
         worker.message.connect(self.main.log)
         worker.succeeded.connect(self._on_read)
         worker.failed.connect(self._on_failed)
@@ -204,16 +199,12 @@ class MachinePage(Page):
         if not self.sections:
             return
         position = self.scroll.verticalScrollBar().value()
-        chosen = FAMILIES[self.filter.current()]
         content = QWidget()
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(0, 0, 8, 8)
+        layout.setContentsMargins(6, 0, 14, 14)
         layout.setSpacing(12)
-        for family in FAMILIES[1:]:
-            if chosen and family != chosen:
-                continue
-            if not chosen:
-                layout.addWidget(label(family, "caption"))
+        for family in (machine.HARDWARE, machine.SYSTEM):
+            layout.addWidget(label(family, "section"))
             layout.addLayout(self._columns([s for s in self.sections if s.family == family]))
         layout.addStretch(1)
         self.scroll.setWidget(content)  # l'ancien contenu est détruit par Qt

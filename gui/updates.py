@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QObject, QSettings, QTimer, Signal
-from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QPlainTextEdit, QProgressBar, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QPlainTextEdit, QProgressBar, QVBoxLayout
 
 from core import installer, updater
 from core.config import FROZEN
@@ -139,11 +139,6 @@ class UpdateDialog(QDialog):
         self.notes = QPlainTextEdit(readOnly=True)  # texte brut : le contenu vient d'Internet
         self.notes.setFixedHeight(150)
         layout.addWidget(self.notes)
-        self.auto = QCheckBox("Rechercher une nouvelle version une fois par jour")
-        self.auto.setToolTip("Lympha interroge GitHub. Aucune information sur ton PC ou tes fichiers n'est envoyée.")
-        self.auto.setChecked(manager.auto())
-        self.auto.toggled.connect(lambda on: QSettings().setValue(AUTO_KEY, on))
-        layout.addWidget(self.auto)
 
         buttons = QHBoxLayout()
         self.btn_here = button("Installer sur ce PC", "ghost",

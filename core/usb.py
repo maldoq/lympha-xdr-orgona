@@ -404,7 +404,7 @@ class Monitor:
         return [Notice(RISK_DANGER, "Le verrou USB a été retiré", "Ce n'est pas Lympha qui l'a enlevé.",
                        ["Les clés USB fonctionnent de nouveau sur ce PC.",
                         "L'installation d'un appareil ou une grosse mise à jour de Windows peut aussi en être la cause.",
-                        "Remets-le dans Sécurité › USB."], "lock", True)]
+                        "Remets-le dans Paramètres › Protection."], "lock", True)]
 
     def _leave(self, device_id: str, now: float) -> None:
         device = self.present[device_id]

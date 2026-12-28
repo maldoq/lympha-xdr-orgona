@@ -1,4 +1,4 @@
-"""Onglet Sécurité › Réseau : programmes qui parlent à Internet, et blocage par le pare-feu de Windows."""
+"""Vue Protection › Réseau : programmes qui parlent à Internet, et blocage par le pare-feu de Windows."""
 from __future__ import annotations
 
 import os

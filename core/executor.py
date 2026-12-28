@@ -136,6 +136,7 @@ def execute(
         JOURNAL_DIR.mkdir(parents=True, exist_ok=True)
         path = JOURNAL_DIR / f"{datetime.now():%Y%m%d-%H%M%S-%f}.json"
         path.write_text(json.dumps(moves, ensure_ascii=False, indent=1), encoding="utf-8")
+        report.journal = path.name
         report.notes.append(f"Journal d'annulation : {path}")
 
     report.finished = time.time()

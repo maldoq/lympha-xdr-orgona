@@ -5,9 +5,10 @@ import os
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QColor
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit
+from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QWidget
 
-from core import executor, organizer, rules_editor
+from core import activity, executor, organizer, rules_editor
+from core.activity import plural
 from core.report import Action, Kind
 from core.utils import ConfigError, path_key
 
@@ -19,15 +20,17 @@ from .widgets import (
     EmptyState,
     Page,
     SegmentedControl,
-    StatCard,
     button,
     confirm,
     label,
     notice,
 )
 
-HELP = ("<b>Pas besoin de renommer tes fichiers.</b> Clique sur un fichier non classé, puis sur « Ranger dans… » : "
-        "tu choisis le dossier, et Lympha peut retenir des mots du nom pour les prochains.")
+HELP = ("Fichier non classé ? Clique dessus, puis sur « Ranger dans… » : tu choisis le dossier, "
+        "et Lympha peut retenir des mots du nom pour les prochains.")
+
+START = ("Aucune analyse pour l'instant", "Clique sur « Analyser » : tu verras où chaque fichier serait rangé avant que quoi que "
+         "ce soit ne bouge.")
 
 
 def _analyze(config, names, progress, log):
@@ -64,34 +67,6 @@ class OrganizerPage(Page):
         self.sources_row.setSpacing(8)
         self.body.addLayout(self.sources_row)
 
-        # Statistiques
-        stats = QHBoxLayout()
-        stats.setSpacing(14)
-        self.stat_moves = StatCard("À ranger", "—", "Fichiers reconnus par une règle")
-        self.stat_unmatched = StatCard("Non classés", "—", "Bouton « Ranger dans… »")
-        self.stat_rules = StatCard("Règles actives", "—", "Bouton « Configurer »")
-        for card in (self.stat_moves, self.stat_unmatched, self.stat_rules):
-            stats.addWidget(card, 1)
-        self.body.addLayout(stats)
-
-        # Bandeau d'aide
-        banner = QFrame()
-        banner.setObjectName("banner")
-        banner_layout = QHBoxLayout(banner)
-        banner_layout.setContentsMargins(14, 10, 10, 10)
-        info = label(HELP, wrap=True)
-        info.setTextFormat(Qt.TextFormat.RichText)
-        banner_layout.addWidget(info, 1)
-        self.btn_classify = button("Ranger dans…", glyph=theme.Glyph.FOLDER,
-                                   tooltip="Choisir le dossier des fichiers sélectionnés dans la liste")
-        self.btn_classify.clicked.connect(self.classify)
-        self.btn_classify.setEnabled(False)
-        banner_layout.addWidget(self.btn_classify)
-        edit_rules = button("Configurer", glyph=theme.Glyph.SETTINGS)
-        edit_rules.clicked.connect(self.main.open_config)
-        banner_layout.addWidget(edit_rules)
-        self.body.addWidget(banner)
-
         # Filtres
         toolbar = QHBoxLayout()
         toolbar.setSpacing(10)
@@ -102,29 +77,34 @@ class OrganizerPage(Page):
         self.search.addAction(QAction(theme.icon(theme.Glyph.SEARCH, size=14), "", self.search),
                               QLineEdit.ActionPosition.LeadingPosition)
         self.search.setClearButtonEnabled(True)
-        self.search.setMinimumWidth(220)
+        self.search.setMinimumWidth(130)
         self.search.setMaximumWidth(300)
         self.search.textChanged.connect(self._apply_filter)
         toolbar.addWidget(self.search, 1)
         toolbar.addStretch(1)
-        self.btn_all = button("Tout cocher", "ghost")
-        self.btn_none = button("Tout décocher", "ghost")
-        self.btn_all.clicked.connect(lambda: self._check_visible(True))
-        self.btn_none.clicked.connect(lambda: self._check_visible(False))
+        self.btn_all = button("Tout décocher", "ghost")
+        self.btn_all.clicked.connect(lambda: self._check_visible(self.btn_all.text() == "Tout cocher"))
         toolbar.addWidget(self.btn_all)
-        toolbar.addWidget(self.btn_none)
-        self.body.addLayout(toolbar)
+        self.btn_classify = button("Ranger dans…", glyph=theme.Glyph.FOLDER,
+                                   tooltip="Choisir le dossier des fichiers sélectionnés dans la liste")
+        self.btn_classify.clicked.connect(self.classify)
+        self.btn_classify.setEnabled(False)
+        toolbar.addWidget(self.btn_classify)
+        self.tools = QWidget()  # caché tant qu'il n'y a rien à filtrer
+        toolbar.setContentsMargins(0, 0, 0, 0)
+        self.tools.setLayout(toolbar)
+        self.body.addWidget(self.tools)
 
         # Tableau
         self.table = make_table(self.COLS)
         self.table.itemChanged.connect(self._on_item_changed)
         self.table.itemSelectionChanged.connect(self._update_classify_button)
         self.table.itemDoubleClicked.connect(lambda _item: self.classify())
-        self.empty = EmptyState(theme.Glyph.FOLDER, "Aucune analyse pour l'instant",
-                                "Choisis tes sources puis clique sur « Analyser » : tu verras où chaque fichier "
-                                "serait rangé avant que quoi que ce soit ne bouge.")
+        self.empty = EmptyState(theme.Glyph.FOLDER, *START)
         self.view = EmptyOr(self.empty, self.table)
         self.body.addWidget(self.view, 1)
+        self.help = label(HELP, "small", wrap=True)
+        self.body.addWidget(self.help)
 
     # ------------------------------------------------------------------
     def apply_config(self) -> None:
@@ -133,7 +113,7 @@ class OrganizerPage(Page):
             if item.widget():
                 item.widget().deleteLater()
         self.chips = []
-        self.sources_row.addWidget(label("Sources", "caption"))
+        self.sources_row.addWidget(label("Dossiers analysés", "caption"))
         for source in self.main.config["organizer"]["source"]:
             chip = button(source["name"], "chip", tooltip=source["path"])
             chip.setCheckable(True)
@@ -141,19 +121,22 @@ class OrganizerPage(Page):
             self.chips.append(chip)
             self.sources_row.addWidget(chip)
         self.sources_row.addStretch(1)
+        self.btn_rules = button("", "ghost", glyph=theme.Glyph.SETTINGS, tooltip="Règles, dossiers analysés et fichiers ignorés")
+        self.btn_rules.clicked.connect(self.main.open_config)
+        self.sources_row.addWidget(self.btn_rules)
         self._refresh_rule_count()
         self._clear()
 
     def _refresh_rule_count(self) -> None:
-        self.stat_rules.set(str(sum(r.get("enabled", True) for r in self.main.config["organizer"]["rule"])))
+        count = sum(r.get("enabled", True) for r in self.main.config["organizer"]["rule"])
+        self.btn_rules.setText(plural(count, "règle", "active") if count else "Créer une règle")
 
     def _clear(self) -> None:
         self.actions = []
         self.manual = {}
         self.table.setRowCount(0)
-        self.view.show_content(False)
-        self.stat_moves.set("—")
-        self.stat_unmatched.set("—")
+        self._show_tools(False)
+        self.empty.set(*START)
         self._update_apply_button()
         self._update_classify_button()
 
@@ -167,8 +150,11 @@ class OrganizerPage(Page):
         self._update_classify_button()
 
     # ------------------------------------------------------------------
+    def sources(self) -> list[str]:
+        return [c.text() for c in self.chips if c.isChecked()]
+
     def analyze(self) -> None:
-        names = [c.text() for c in self.chips if c.isChecked()]
+        names = self.sources()
         if not names:
             self.main.toast("Active au moins une source.")
             return
@@ -214,18 +200,19 @@ class OrganizerPage(Page):
         self._update_classify_button()
 
         unmatched = len(self.actions) - moves
-        self.stat_moves.set(str(moves), "Fichiers reconnus par une règle", "success" if moves else None)
-        self.stat_unmatched.set(str(unmatched), "Bouton « Ranger dans… »", "warn" if unmatched else None)
         self.filter.set_label(0, f"Tous  {len(self.actions)}")
         self.filter.set_label(1, f"À ranger  {moves}")
         self.filter.set_label(2, f"Non classés  {unmatched}")
-        if self.actions:
-            self.view.show_content(True)
-        else:
-            self.empty.set("Tout est déjà rangé", "Aucun fichier à traiter dans les sources choisies.")
-            self.view.show_content(False)
+        self._show_tools(bool(self.actions))
+        if not self.actions:
+            self.empty.set("Tout est déjà rangé", "Aucun fichier à traiter dans les dossiers choisis.")
         self._apply_filter()
         self._update_apply_button()
+
+    def _show_tools(self, visible: bool) -> None:
+        self.view.show_content(visible)
+        self.tools.setVisible(visible)
+        self.help.setVisible(visible)
 
     def _apply_filter(self) -> None:
         mode = self.filter.current()
@@ -236,14 +223,18 @@ class OrganizerPage(Page):
             hidden = (mode == 1 and action.kind is not Kind.MOVE) or (mode == 2 and action.kind is not Kind.UNMATCHED)
             hidden = hidden or (bool(text) and text not in item.text().lower())
             self.table.setRowHidden(row, hidden)
+        self._update_apply_button()
+
+    def _visible_moves(self) -> list:
+        """Première cellule des lignes affichées qui ont une case : les fichiers non classés n'en ont pas."""
+        items = [self.table.item(r, 0) for r in range(self.table.rowCount()) if not self.table.isRowHidden(r)]
+        return [i for i in items if self.actions[i.data(DATA_ROLE)].kind is Kind.MOVE] if self.actions else []
 
     def _check_visible(self, checked: bool) -> None:
         state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
         self._populating = True
-        for row in range(self.table.rowCount()):
-            item = self.table.item(row, 0)
-            if not self.table.isRowHidden(row) and item.flags() & Qt.ItemFlag.ItemIsUserCheckable:
-                item.setCheckState(state)
+        for item in self._visible_moves():
+            item.setCheckState(state)
         self._populating = False
         self._update_apply_button()
 
@@ -316,6 +307,9 @@ class OrganizerPage(Page):
         n = len(self._checked_moves()) if self.actions else 0
         self.btn_apply.setText(f"Ranger {n} fichier(s)" if n else "Ranger")
         self.btn_apply.setEnabled(n > 0 and not self.main.is_busy())
+        states = [item.checkState() for item in self._visible_moves()]
+        self.btn_all.setVisible(bool(states))
+        self.btn_all.setText("Tout décocher" if states and all(s == Qt.CheckState.Checked for s in states) else "Tout cocher")
 
     # ------------------------------------------------------------------
     def apply(self) -> None:
@@ -337,7 +331,13 @@ class OrganizerPage(Page):
 
     def _on_done(self, report) -> None:
         self.main.log(report.summary())
+        done = report.count("done")
+        if done and report.journal:
+            self.main.activity.add(activity.TIDY, plural(done, "fichier", "rangé"), ref=report.journal)
+        elif done:
+            self.main.activity.add(activity.UNDO, "Rangement annulé", f"{plural(done, 'fichier')} à leur place d'origine")
         self._clear()
+        self.main.activity_page.refresh()
         if report.actions:
             text = f"{report.title} : {report.count('done')} fichier(s) traité(s)"
             errors = report.count("error")

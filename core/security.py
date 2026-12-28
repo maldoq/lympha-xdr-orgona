@@ -39,7 +39,7 @@ ADVICE = {
     SERVICE: "Si tu ne reconnais pas ce service, désactive-le. Il ne se lancera plus au prochain démarrage et tu peux le "
              "réactiver dans les Services de Windows.",
     PROGRAM: "Si tu ne reconnais pas ce programme, mets-le en quarantaine, puis lance une analyse avec Microsoft Defender.",
-    STARTUP: "Ouvre Mémoire › Démarrage pour retirer cette entrée ou lui faire confiance.",
+    STARTUP: "Ouvre Entretien › Démarrage de Windows pour retirer cette entrée ou lui faire confiance.",
     USB: "Si tu as branché cet appareil toi-même, clique sur « C'est normal ». Sinon, débranche-le.",
     NETWORK: "Si tu ne reconnais pas ce programme, ouvre sa fiche pour lui bloquer Internet, puis lance une analyse avec "
              "Microsoft Defender.",

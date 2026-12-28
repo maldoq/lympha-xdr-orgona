@@ -10,13 +10,13 @@ from PySide6.QtCore import QSettings, QThread, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QWidget
 
-from core import leftovers
+from core import activity, leftovers
 from core.process_info import CARE, UNKNOWN
 from core.utils import format_size
 
 from . import theme
 from .common import RIGHT, Item, Worker, keep_position, make_table
-from .widgets import Card, EmptyOr, EmptyState, Switch, button, label
+from .widgets import EmptyOr, EmptyState, SettingRow, StateLine, Switch, button, label
 
 ASK_KEY = "background/ask"
 ANSWER_TIME = 30  # secondes avant que la question disparaisse : sans réponse, rien n'est fermé
@@ -85,7 +85,7 @@ class LeftoverPrompt(QWidget):
             layout.addWidget(self._plain(f"Si tu le fermes : {effect}", "small"))
         row = QHBoxLayout()
         never = button("Ne plus demander", "ghost", tooltip=f"Laisser toujours {item.name} tourner. Modifiable dans "
-                                                            "Mémoire › Arrière-plan.")
+                                                            "Entretien › Applications restées actives.")
         self.btn_keep = button("")
         close = button("Fermer", "danger")
         for widget, answer in ((never, "never"), (self.btn_keep, "keep"), (close, "close")):
@@ -140,7 +140,7 @@ class LeftoverPrompt(QWidget):
 
 
 class BackgroundPanel(QWidget):
-    """Onglet Mémoire › Arrière-plan."""
+    """Entretien › Applications restées actives."""
 
     COLS = ["Application", "Fermée", "Laissée", "Sans réponse", "Mémoire libérée", "Dernière fois", "Me demander"]
 
@@ -158,16 +158,18 @@ class BackgroundPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
-        card = Card(margins=(18, 12, 18, 12), spacing=10)
-        self.sw_ask = self._setting(card, "Me demander quand une application fermée continue de tourner",
-                                    "Lympha attend au moins 15 secondes, et que l'application ne travaille plus. "
-                                    "Sans réponse de ta part, rien n'est fermé.", self.set_ask)
-        self.sw_tray = self._setting(card, "Garder Lympha près de l'horloge quand je ferme sa fenêtre",
-                                     "Clique sur son icône pour la rouvrir. Pour l'arrêter : clic droit › Quitter.",
-                                     self.main.tray.set_keep)
-        self.sw_start = self._setting(card, "Lancer Lympha discrètement avec Windows",
-                                      "Seule l'icône apparaît, sans ouvrir la fenêtre.", self.main.tray.set_autostart)
-        layout.addWidget(card)
+        # Affichés dans Paramètres.
+        self.row_ask = SettingRow("Me demander quand une application fermée continue de tourner",
+                                  "Lympha attend au moins 15 secondes, et que l'application ne travaille plus. "
+                                  "Sans réponse de ta part, rien n'est fermé.", self.set_ask)
+        self.row_tray = SettingRow("Garder Lympha près de l'horloge quand je ferme sa fenêtre",
+                                   "Clique sur son icône pour la rouvrir. Pour l'arrêter : clic droit › Quitter.",
+                                   self.main.tray.set_keep)
+        self.row_start = SettingRow("Lancer Lympha discrètement avec Windows",
+                                    "Seule l'icône apparaît, sans ouvrir la fenêtre.", self.main.tray.set_autostart)
+        self.sw_ask, self.sw_tray, self.sw_start = (r.switch for r in (self.row_ask, self.row_tray, self.row_start))
+        self.state = StateLine(lambda: self.main.show_settings("Entretien"))
+        layout.addWidget(self.state)
         self.table = make_table(self.COLS)
         self.view = EmptyOr(EmptyState(theme.Glyph.MEMORY, "Aucune application pour l'instant",
                                        "Les applications qui restent actives après leur fermeture apparaîtront ici."),
@@ -177,25 +179,11 @@ class BackgroundPanel(QWidget):
         self.refresh_settings()
         self._fill()
 
-    @staticmethod
-    def _setting(card: Card, title: str, text: str, action) -> Switch:
-        row = QHBoxLayout()
-        texts = QVBoxLayout()
-        texts.setSpacing(1)
-        texts.addWidget(label(title, "rowTitle", wrap=True))
-        texts.addWidget(label(text, "small", wrap=True))
-        switch = Switch()
-        switch.setAccessibleName(title)
-        switch.toggled.connect(action)
-        row.addLayout(texts, 1)
-        row.addSpacing(16)
-        row.addWidget(switch)
-        card.layout_.addLayout(row)
-        return switch
-
     def refresh_settings(self) -> None:
         tray = self.main.tray
         self.sw_ask.set_silent(self.asking())
+        self.state.set("Lympha te demande quoi faire de chaque application fermée qui tourne encore." if self.asking()
+                       else "Lympha ne demande rien pour l'instant : la question est désactivée.")
         self.sw_tray.set_silent(tray.keeps())
         self.sw_tray.setEnabled(tray.available)
         self.sw_start.set_silent(tray.autostart())
@@ -213,6 +201,7 @@ class BackgroundPanel(QWidget):
         QSettings().setValue(ASK_KEY, on)
         self.main.log("Arrière-plan : Lympha demandera quoi faire des applications fermées qui tournent encore." if on
                       else "Arrière-plan : Lympha ne demande plus rien.")
+        self.refresh_settings()
         self.restart()
 
     def restart(self) -> None:
@@ -297,6 +286,8 @@ class BackgroundPanel(QWidget):
                     else f"{item.name} s'était déjà fermé.")
             if self._result:
                 self.history.record(item.key, item.name, "closed", self._result)
+                self.main.activity.add(activity.CLOSE, f"{item.name} fermé",
+                                       f"Restait actif, environ {format_size(self._result)} de mémoire libérée")
             self.main.log(f"Arrière-plan : {text}")
         else:
             text = self._result or f"{item.name} n'a pas pu être fermé."

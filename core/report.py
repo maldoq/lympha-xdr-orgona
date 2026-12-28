@@ -58,6 +58,7 @@ class Report:
     notes: list[str] = field(default_factory=list)
     started: float = field(default_factory=time.time)
     finished: float | None = None
+    journal: str = ""  # rangement : nom du journal qui permet de l'annuler
 
     def count(self, status: str) -> int:
         return sum(1 for a in self.actions if a.status == status)

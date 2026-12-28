@@ -1,4 +1,4 @@
-"""Onglet Sécurité › USB : verrou des clés, appareils connus, autorisation et blocage."""
+"""Protection › USB : verrou des clés, appareils connus, autorisation et blocage."""
 from __future__ import annotations
 
 import threading
@@ -12,9 +12,8 @@ from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QVBoxLayout, QWidg
 from core import usb
 
 from . import theme
-from .background_ui import BackgroundPanel
 from .common import DATA_ROLE, RIGHT, Item, keep_position, make_table
-from .widgets import Card, EmptyOr, EmptyState, button, confirm, label, notice
+from .widgets import Card, EmptyOr, EmptyState, SettingRow, StateLine, button, confirm, label, notice
 
 TELL_KEY = "usb/tell"
 STATE = {usb.ACTIVE: ("Branché", "success"), usb.LOCKED: ("Bloqué par le verrou", "danger"),
@@ -75,16 +74,16 @@ class UsbPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
-        card = Card(margins=(18, 12, 18, 12), spacing=10)
-        self.sw_lock = BackgroundPanel._setting(
-            card, "Verrou USB : bloquer les clés et disques",
-            "Une clé branchée reste inaccessible tant que tu ne l'autorises pas. Actif même quand Lympha est fermé. "
-            "Souris, claviers, webcams et téléphones continuent de marcher.", self._set_lock)
-        self.sw_tell = BackgroundPanel._setting(
-            card, "Me prévenir à chaque branchement d'une clé",
-            "Un appareil jamais vu est toujours signalé.", lambda on: QSettings().setValue(TELL_KEY, on))
+        lock = SettingRow("Verrou USB : bloquer les clés et disques",
+                          "Une clé branchée reste inaccessible tant que tu ne l'autorises pas. Actif même quand Lympha est fermé. "
+                          "Souris, claviers, webcams et téléphones continuent de marcher.", self._set_lock)
+        tell = SettingRow("Me prévenir à chaque branchement d'une clé", "Un appareil jamais vu est toujours signalé.",
+                          lambda on: QSettings().setValue(TELL_KEY, on))
+        self.sw_lock, self.sw_tell = lock.switch, tell.switch
         self.sw_tell.set_silent(QSettings().value(TELL_KEY, True, type=bool))
-        layout.addWidget(card)
+        self.settings = [lock, tell]  # affichés dans Paramètres
+        self.state = StateLine(lambda: self.main.show_settings("Protection"))
+        layout.addWidget(self.state)
 
         self.table = make_table(self.COLS)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -149,6 +148,8 @@ class UsbPanel(QWidget):
         m = self.monitor
         if not self._expected:  # sinon l'interrupteur reviendrait en arrière pendant que Windows travaille
             self.sw_lock.set_silent(m.locked)
+        self.state.set("Verrou actif : une clé jamais autorisée reste bloquée." if m.locked
+                       else "Verrou éteint : toutes les clés fonctionnent.")
         rows = m.rows()
         snapshot = [(r["key"], r["name"], r["state"], r["count"], r["last"], tuple(r["kinds"])) for r in rows], m.error
         if snapshot == self._snapshot:

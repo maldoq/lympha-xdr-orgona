@@ -3,20 +3,22 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from datetime import datetime
 
 from PySide6.QtCore import QThread, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
 
-from core import defender, launches, network, persistence, quarantine, usb
+from core import defender, launches, network, persistence, quarantine, reputation, usb
 from core.security import (
-    CPU, EXCLUSION, JOURNAL, LAUNCH, NETWORK, OFF, PROGRAM, SERVICE, STARTUP, SYSMON, TASK, USB, VIRUS, Security,
-    advice, remove_exclusions)
+    CPU, EXCLUSION, FILE, JOURNAL, LAUNCH, NETWORK, OFF, PROGRAM, SERVICE, STARTUP, SYSMON, TASK, USB, VIRUS,
+    WITH_PROGRAM, Security, advice, remove_exclusions)
 from core.threats import RISK_CRITICAL, RISK_DANGER, RISK_NONE, RISK_WARN
 
 from . import theme
 from .common import DATA_ROLE, Item, keep_position, make_table
+from .files_ui import FilesPanel
 from .launches_ui import LaunchesPanel
 from .network_ui import NetworkPanel
 from .usb_ui import UsbPanel
@@ -26,7 +28,7 @@ LEVEL_TEXT = {RISK_CRITICAL: "Grave", RISK_DANGER: "Suspect", RISK_WARN: "À vé
 LEVEL_TONE = {RISK_CRITICAL: "danger", RISK_DANGER: "danger", RISK_WARN: "warn"}
 SOURCE = {EXCLUSION: "Defender", OFF: "Defender", VIRUS: "Defender", JOURNAL: "Defender", TASK: "Tâche planifiée",
           SERVICE: "Service", PROGRAM: "Programme actif", STARTUP: "Démarrage", USB: "USB", NETWORK: "Réseau", CPU: "Processeur",
-          LAUNCH: "Lancement", SYSMON: "Sysmon"}
+          LAUNCH: "Lancement", SYSMON: "Sysmon", FILE: "Fichier"}
 
 
 class SecurityWatch(QThread):
@@ -99,7 +101,7 @@ class SecurityPage(Page):
         self.body.addWidget(self.cards)
 
         toolbar = QHBoxLayout()
-        self.segments = SegmentedControl(["À traiter", "Historique", "USB", "Réseau", "Lancements"])
+        self.segments = SegmentedControl(["À traiter", "Historique", "USB", "Réseau", "Lancements", "Fichiers"])
         self.segments.changed.connect(self._switch)
         toolbar.addWidget(self.segments)
         toolbar.addStretch(1)
@@ -128,7 +130,7 @@ class SecurityPage(Page):
         column.addWidget(self.view, 1)
         column.addWidget(self._build_details())
         column.addWidget(label(
-            "Lympha ne lit pas le contenu des fichiers et peut se tromper. Une page vide ne garantit pas que le PC est sain : "
+            "Lympha n'analyse pas le contenu des fichiers et peut se tromper. Une page vide ne garantit pas que le PC est sain : "
             "un malware avec les droits administrateur peut se cacher de Lympha.", "small", wrap=True))
 
         self.usb = UsbPanel(main)
@@ -142,6 +144,9 @@ class SecurityPage(Page):
         self.launches = LaunchesPanel(main)
         self.launches.noticed.connect(self._on_launch)
         self.stack.addWidget(self.launches)
+        self.files = FilesPanel(main)
+        self.files.checked.connect(self._on_file)
+        self.stack.addWidget(self.files)
         self.body.addWidget(self.stack, 1)
 
         self.watch = SecurityWatch(self, self.security)
@@ -168,12 +173,15 @@ class SecurityPage(Page):
         row.setSpacing(8)
         row.addStretch(1)
         self.btn_seen = button("C'est normal", "ghost", tooltip="Classe l'alerte dans l'historique")
+        self.btn_hash = button("Vérifier l'empreinte", "ghost",
+                               tooltip="Compare ce programme à une base de malwares connus. Le fichier n'est pas envoyé")
+        self.btn_hash.clicked.connect(self._check_hash)
         self.btn_quarantine = button("Mettre en quarantaine…", "danger")
         self.btn_fix = button("", "danger")
         self.btn_seen.clicked.connect(lambda: self._classify({self._selected}))
         self.btn_quarantine.clicked.connect(self._quarantine)
         self.btn_fix.clicked.connect(self._fix)
-        for btn in (self.btn_seen, self.btn_quarantine, self.btn_fix):
+        for btn in (self.btn_hash, self.btn_seen, self.btn_quarantine, self.btn_fix):
             row.addWidget(btn)
         self.details.layout_.addLayout(row)
         self.details.hide()
@@ -186,6 +194,7 @@ class SecurityPage(Page):
         self.usb.shutdown()
         self.network.shutdown()
         self.launches.shutdown()
+        self.files.shutdown()
         self.watch.shutdown()
 
     def apply_config(self) -> None:
@@ -246,6 +255,21 @@ class SecurityPage(Page):
             self.main.notify(self, "Lympha : alerte grave" if grave else "Lympha : alerte de sécurité",
                              f"{_cut(item.title, 130)}. Clique ici pour décider.", grave)
 
+    def _on_file(self, check: reputation.Check) -> None:
+        if check.status != reputation.ERROR:
+            self.security.annotate(check.path, check.text)
+        if check.level:
+            name = os.path.basename(check.path)
+            title = f"Malware reconnu : {name}" if check.level >= RISK_CRITICAL else f"Fichier signalé par des antivirus : {name}"
+            self._on_notice(launches.Notice(FILE, check.level, title, [check.text], check.path, f"file:{check.sha256}"), "Fichiers")
+        else:
+            self._refresh()
+
+    def show_file(self, path: str) -> None:
+        self.segments.buttons[5].setChecked(True)
+        self._switch(5)
+        self.files.select(path)
+
     def show_network(self, path: str) -> None:
         self.segments.buttons[3].setChecked(True)
         self._switch(3)
@@ -284,6 +308,9 @@ class SecurityPage(Page):
         }.get(s.health, ("—", "Windows ne donne pas l'information." if self._shown else "", ""))
         self.card_health.set(text, hint, tone)
         pending = s.pending()
+        recent = time.time() - 86400
+        self.files.consider([e["path"] for e in s.events() if e["kind"] in WITH_PROGRAM and e["path"]
+                             and e["level"] >= RISK_DANGER and (e["time"] > recent or not e["seen"])])
         self.card_pending.set(str(len(pending)), "Rien d'inhabituel." if not pending else "Clique sur une ligne pour décider.",
                               "danger" if pending else "success")
         if "defender" in s.errors:
@@ -363,17 +390,20 @@ class SecurityPage(Page):
         self.d_advice.setVisible(open_)
         self.btn_seen.setVisible(open_)
         kind = event["kind"]
-        self.btn_seen.setText("Classer l'alerte" if kind in (VIRUS, OFF, JOURNAL, SYSMON) else "C'est normal")
+        self.btn_seen.setText("Classer l'alerte" if kind in (VIRUS, OFF, JOURNAL, SYSMON, FILE) else "C'est normal")
         fix = {EXCLUSION: "Retirer ces exclusions…" if self.security.active_exclusions(event) else "",
                TASK: "Désactiver la tâche…", SERVICE: "Désactiver le service…", STARTUP: "Voir le démarrage",
                OFF: "Ouvrir Sécurité Windows", VIRUS: "Ouvrir Sécurité Windows",
                JOURNAL: "Ouvrir Sécurité Windows", USB: "Voir l'appareil",
                NETWORK: "Voir le programme",
-               LAUNCH: "Voir le lancement", SYSMON: "Ouvrir Sécurité Windows"}.get(kind, "")
+               LAUNCH: "Voir le lancement", SYSMON: "Ouvrir Sécurité Windows",
+               FILE: "Voir l'empreinte"}.get(kind, "")
         self.btn_fix.setText(fix)
         self.btn_fix.setVisible(bool(fix) and (open_ or kind == EXCLUSION))
-        self.btn_quarantine.setVisible(kind in (TASK, SERVICE, PROGRAM, NETWORK, CPU, LAUNCH) and event["level"] >= RISK_DANGER
+        self.btn_quarantine.setVisible(kind in (TASK, SERVICE, PROGRAM, NETWORK, CPU, LAUNCH, FILE) and event["level"] >= RISK_DANGER
                                        and quarantine.can_isolate(event["path"]))
+        self.btn_hash.setVisible(kind in WITH_PROGRAM and not self.files.checker.is_waiting(event["path"])
+                                 and reputation.worth_checking(event["path"]))
 
     # ------------------------------------------------------------------
     # Décisions
@@ -409,10 +439,17 @@ class SecurityPage(Page):
             self.show_network(event["path"])
         elif event["kind"] == LAUNCH:
             self.show_launch(event["ref"])
+        elif event["kind"] == FILE:
+            self.show_file(event["path"])
         elif event["kind"] == STARTUP:
             self.main.show_startup()
         else:
             self._open_defender()
+
+    def _check_hash(self) -> None:
+        event = self._event()
+        if event and self.files.request([event["path"]]):
+            self.btn_hash.hide()
 
     def _after_request(self, accepted: bool, log: str) -> None:
         if not accepted:

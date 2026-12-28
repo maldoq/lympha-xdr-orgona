@@ -159,6 +159,17 @@ class SecurityTest(Folders):
                      advice("a.exe", done, "Defender n'a pas réussi à s'en débarrasser")):
             self.assertEqual(text, usual)
 
+    def test_checked_file(self):
+        self.security.add(security.NETWORK, RISK_DANGER, "a", ["Raison"], r"C:\X\a.exe")
+        self.security.add(security.VIRUS, RISK_DANGER, "b", [], r"C:\X\a.exe")
+        for text in ("Inconnu", "Reconnu"):  # le nouveau résultat remplace l'ancien
+            self.security.annotate(r"c:\x\A.exe", text)
+        details = {e["kind"]: e["details"] for e in self.security.events()}
+        self.assertEqual((details[security.NETWORK], details[security.VIRUS]), (["Raison", "Empreinte : Reconnu"], []))
+        advice = [security.advice({"kind": security.FILE, "level": n, "details": []}) for n in (RISK_DANGER, RISK_CRITICAL)]
+        self.assertNotIn("mots de passe", advice[0])
+        self.assertIn("mots de passe", advice[1])
+
     def test_cleared_log(self):
         self.security._record = 500
         with mock.patch.object(defender, "last_record", return_value=3), mock.patch.object(defender, "read", return_value=[]):

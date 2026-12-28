@@ -26,6 +26,15 @@ class Release:
 
 # De la plus récente à la plus ancienne.
 RELEASES = (
+    Release("0.19.0", "28/12/2026", (
+        ("Fichiers", (
+            (NEW, "Onglet Sécurité › Fichiers : compare un fichier à une base de malwares connus, sans l'envoyer. Seule son "
+                  "empreinte sort du PC."),
+            (NEW, "Bouton « Vérifier l'empreinte » dans les alertes qui concernent un programme."),
+            (NEW, "Vérification automatique des programmes suspects, au choix (désactivée par défaut)."),
+            (NEW, "Un malware reconnu peut être mis en quarantaine même si son nom et son dossier semblent normaux."),
+        )),
+    )),
     Release("0.18.1", "28/12/2026", (
         ("Sécurité", (
             (CHANGED, "Une menace déjà réglée par Defender est annoncée comme telle : Lympha dit qu'il n'y a plus rien à supprimer."),

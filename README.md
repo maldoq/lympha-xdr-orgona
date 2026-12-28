@@ -119,6 +119,15 @@ typiques d'une attaque (`core/launches.py`).
   qui a activé Sysmon peuvent le lire.
 - Éteindre l'interrupteur retire Sysmon. Ni Sysmon ni Lympha ne bloquent un lancement : ils préviennent.
 
+## Fichiers (empreintes)
+
+**Sécurité › Fichiers** compare l'empreinte SHA-256 d'un fichier au
+[Malware Hash Registry](https://hash.cymru.com/) de Team Cymru, gratuit pour un usage non commercial (`core/reputation.py`).
+
+- La recherche passe par le DNS de Windows, sans chiffrement. Le fichier et son nom ne sortent jamais du PC.
+- Rien n'est envoyé sans accord : la vérification automatique est désactivée par défaut.
+- « Inconnu » ne veut pas dire « sain » : un malware récent ou modifié a une autre empreinte.
+
 ## Arrière-plan
 
 - La croix garde Lympha près de l'horloge (réglable dans **Mémoire › Arrière-plan**). Clic droit › **Quitter** l'arrête.

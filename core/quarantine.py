@@ -28,6 +28,7 @@ QUARANTINE_DIR = JOURNAL_DIR.parent / "quarantine"
 MANIFEST = "manifest.json"
 _VIEW = winreg.KEY_WOW64_64KEY
 _HIVES = {"HKCU": winreg.HKEY_CURRENT_USER, "HKLM": winreg.HKEY_LOCAL_MACHINE}
+RECOGNISED: set[str] = set()  # fichiers dont l'empreinte est celle d'un malware connu (core/reputation.py)
 _ADMIN = "droits administrateur nécessaires : relance Lympha en administrateur"
 
 
@@ -55,7 +56,7 @@ def can_isolate(path: str) -> bool:
     if in_windows or any(p and target.startswith(p + os.sep) for p in installed):
         return False
     return (os.path.isfile(path) and not is_reparse_point(path)
-            and file_risks(path, at_startup=True)[0] >= RISK_DANGER)
+            and (target in RECOGNISED or file_risks(path, at_startup=True)[0] >= RISK_DANGER))
 
 
 # ----------------------------------------------------------------------

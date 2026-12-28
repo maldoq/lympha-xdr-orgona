@@ -13,14 +13,17 @@ import time
 
 from . import defender, persistence
 from .config import DATA_DIR
-from .threats import RISK_CRITICAL, RISK_DANGER, RISK_NONE, RISK_WARN
+from .threats import RISK_CRITICAL, RISK_DANGER, RISK_NONE, RISK_WARN, norm
 
-EXCLUSION, OFF, VIRUS, TASK, SERVICE, PROGRAM, STARTUP, JOURNAL, USB, NETWORK, CPU, LAUNCH, SYSMON = (
+EXCLUSION, OFF, VIRUS, TASK, SERVICE, PROGRAM, STARTUP, JOURNAL, USB, NETWORK, CPU, LAUNCH, SYSMON, FILE = (
     "exclusion", "off", "virus", "task", "service", "program", "startup", "journal", "usb", "network",
-    "cpu", "launch", "sysmon")
+    "cpu", "launch", "sysmon", "file")
+# Alertes qui désignent un programme précis, dont l'empreinte peut être vérifiée.
+WITH_PROGRAM = (TASK, SERVICE, PROGRAM, STARTUP, NETWORK, CPU, LAUNCH)
 _HANDLED, _FAILED = "Action de Defender : ", "Defender n'a pas réussi à s'en débarrasser"
 # Autres actions possibles, comme « Autoriser » : la menace est peut-être encore là.
 _DONE = {_HANDLED + a for a in ("Quarantaine", "Supprimer", "Nettoyer", "Quarantine", "Remove", "Clean")}
+CHECKED = "Empreinte : "
 KEEP = 500           # événements gardés
 GROUP = 300          # secondes : des exclusions ajoutées ensemble forment une seule alerte
 FRESH = 24 * 3600    # au premier lancement, les événements plus anciens sont classés comme déjà vus
@@ -46,6 +49,8 @@ ADVICE = {
             "coupe Internet et lance une analyse complète avec Microsoft Defender.",
     SYSMON: "Si ce n'est pas toi, un programme administrateur cache peut-être ses traces : lance une analyse complète avec "
             "Microsoft Defender.",
+    FILE: "Ne l'ouvre pas. Mets-le en quarantaine, puis lance une analyse complète avec Microsoft Defender. S'il a déjà été "
+          "lancé, change tes mots de passe importants depuis un autre appareil.",
     JOURNAL: "Un programme administrateur a pu l'effacer pour cacher ses traces. Lance une analyse complète si ce n'est pas toi.",
 }
 
@@ -64,6 +69,9 @@ def advice(event: dict) -> str:
                     "Sinon, lance une analyse complète avec Microsoft Defender.")
         return ("Defender s'en est déjà occupé : il ne reste rien à supprimer ici, tu peux classer l'alerte. Si elle revient, "
                 "un autre programme recrée le fichier : lance une analyse hors connexion.")
+    if event["kind"] == FILE and event["level"] < RISK_CRITICAL:
+        return ("Peu d'antivirus le signalent : ce peut être un outil de piratage, un crack ou une erreur. Si tu ne sais pas d'où "
+                "il vient, ne l'ouvre pas et mets-le en quarantaine.")
     return ADVICE.get(event["kind"], "")
 
 
@@ -135,6 +143,14 @@ class Security:
     def report(self, kind: str, level: int, title: str, details: list[str], path: str) -> None:
         """Programme ou entrée de démarrage repéré par la page Mémoire, qui affiche déjà sa propre alerte."""
         self.add(kind, level, title, details, path, key=f"{kind}:{path.lower()}", seen=True)
+        self.save()
+
+    def annotate(self, path: str, text: str) -> None:
+        """Note le résultat de la vérification sur les alertes de ce programme, à la place du précédent."""
+        with self._lock:
+            for event in self._events:
+                if event["kind"] in WITH_PROGRAM and event["path"] and norm(event["path"]) == norm(path):
+                    event["details"] = [d for d in event["details"] if not d.startswith(CHECKED)] + [CHECKED + text]
         self.save()
 
     def set_seen(self, ids: set[int]) -> None:

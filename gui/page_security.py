@@ -11,8 +11,8 @@ from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QStackedWidget, QV
 
 from core import defender, launches, network, persistence, quarantine, usb
 from core.security import (
-    ADVICE, CPU, EXCLUSION, JOURNAL, LAUNCH, NETWORK, OFF, PROGRAM, SERVICE, STARTUP, SYSMON, TASK, USB, VIRUS, Security,
-    remove_exclusions)
+    CPU, EXCLUSION, JOURNAL, LAUNCH, NETWORK, OFF, PROGRAM, SERVICE, STARTUP, SYSMON, TASK, USB, VIRUS, Security,
+    advice, remove_exclusions)
 from core.threats import RISK_CRITICAL, RISK_DANGER, RISK_NONE, RISK_WARN
 
 from . import theme
@@ -359,10 +359,11 @@ class SecurityPage(Page):
             lines.append(_cut(event["path"]))
         self.d_text.setText("\n".join(lines))
         open_ = not event["seen"]
-        self.d_advice.setText(ADVICE.get(event["kind"], "") if open_ else "")
+        self.d_advice.setText(advice(event) if open_ else "")
         self.d_advice.setVisible(open_)
         self.btn_seen.setVisible(open_)
         kind = event["kind"]
+        self.btn_seen.setText("Classer l'alerte" if kind in (VIRUS, OFF, JOURNAL, SYSMON) else "C'est normal")
         fix = {EXCLUSION: "Retirer ces exclusions…" if self.security.active_exclusions(event) else "",
                TASK: "Désactiver la tâche…", SERVICE: "Désactiver le service…", STARTUP: "Voir le démarrage",
                OFF: "Ouvrir Sécurité Windows", VIRUS: "Ouvrir Sécurité Windows",

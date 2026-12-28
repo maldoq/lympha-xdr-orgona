@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import threading
 import time
 
@@ -17,6 +18,9 @@ from .threats import RISK_CRITICAL, RISK_DANGER, RISK_NONE, RISK_WARN
 EXCLUSION, OFF, VIRUS, TASK, SERVICE, PROGRAM, STARTUP, JOURNAL, USB, NETWORK, CPU, LAUNCH, SYSMON = (
     "exclusion", "off", "virus", "task", "service", "program", "startup", "journal", "usb", "network",
     "cpu", "launch", "sysmon")
+_HANDLED, _FAILED = "Action de Defender : ", "Defender n'a pas réussi à s'en débarrasser"
+# Autres actions possibles, comme « Autoriser » : la menace est peut-être encore là.
+_DONE = {_HANDLED + a for a in ("Quarantaine", "Supprimer", "Nettoyer", "Quarantine", "Remove", "Clean")}
 KEEP = 500           # événements gardés
 GROUP = 300          # secondes : des exclusions ajoutées ensemble forment une seule alerte
 FRESH = 24 * 3600    # au premier lancement, les événements plus anciens sont classés comme déjà vus
@@ -48,6 +52,19 @@ ADVICE = {
 
 def _norm_exclusion(kind: str, item: str) -> str:
     return f"{kind}|{item.lower()}"
+
+
+def advice(event: dict) -> str:
+    """Conseil pour cette alerte. Un virus déjà traité par Defender ne laisse rien à supprimer : le dire évite de chercher."""
+    details = event["details"]
+    # Vue plusieurs fois : la dernière détection n'est peut-être pas encore traitée.
+    if event["kind"] == VIRUS and event["count"] == 1 and _FAILED not in details and _DONE.intersection(details):
+        if re.search(r"\.exe\"?\s", event["path"], re.I):
+            return ("Defender a bloqué cette commande : aucun fichier n'est à supprimer. Si elle vient de toi, classe l'alerte. "
+                    "Sinon, lance une analyse complète avec Microsoft Defender.")
+        return ("Defender s'en est déjà occupé : il ne reste rien à supprimer ici, tu peux classer l'alerte. Si elle revient, "
+                "un autre programme recrée le fichier : lance une analyse hors connexion.")
+    return ADVICE.get(event["kind"], "")
 
 
 class Security:
@@ -276,8 +293,8 @@ class Security:
             for item in reversed(self._events):
                 if wanted and wanted in item.get("detections", ()):
                     failed = event.id in defender.FAILED
-                    text = "Defender n'a pas réussi à s'en débarrasser" if failed else (
-                        f"Action de Defender : {event.data.get('Action Name') or 'traitée'}")
+                    text = _FAILED if failed else (
+                        f"{_HANDLED}{event.data.get('Action Name') or 'traitée'}")
                     if text not in item["details"]:
                         item["details"].append(text)
                     return

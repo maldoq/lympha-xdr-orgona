@@ -148,6 +148,17 @@ class SecurityTest(Folders):
         self.assertEqual((found[0]["path"], found[0]["level"]), (r"C:\a b\JwC.exe", RISK_CRITICAL))
         self.assertIn("Action de Defender : Quarantaine", self.security.pending()[0]["details"])
 
+    def test_advice_says_when_nothing_is_left_to_delete(self):
+        def advice(path, *details, count=1):
+            return security.advice({"kind": security.VIRUS, "path": path, "details": list(details), "count": count})
+
+        done, usual = "Action de Defender : Supprimer", security.ADVICE[security.VIRUS]
+        self.assertIn("rien à supprimer", advice(r"C:\a b\JwC.exe", done))
+        self.assertIn("aucun fichier", advice(r"C:\Program Files\Git\bin\bash.exe --norc -c x", done))
+        for text in (advice("a.exe"), advice("a.exe", "Action de Defender : Autoriser"), advice("a.exe", done, count=2),
+                     advice("a.exe", done, "Defender n'a pas réussi à s'en débarrasser")):
+            self.assertEqual(text, usual)
+
     def test_cleared_log(self):
         self.security._record = 500
         with mock.patch.object(defender, "last_record", return_value=3), mock.patch.object(defender, "read", return_value=[]):

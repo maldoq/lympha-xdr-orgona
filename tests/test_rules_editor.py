@@ -1,9 +1,11 @@
 """Règles de rangement modifiées depuis l'interface : traduction, vérification et enregistrement."""
 import copy
+import os
 import re
 import shutil
 import sys
 import tempfile
+import time
 import tomllib
 import unittest
 from pathlib import Path
@@ -160,6 +162,13 @@ class KeywordTest(unittest.TestCase):
             self.assertEqual(rule.match("", name, "") is not None, expected, name)
         with self.assertRaises(ConfigError):
             parse_rules([{"keywords": ["--"], "destination": "x"}])
+
+    def test_no_delay_keeps_a_file_created_just_now(self):
+        """L'horloge de Python retarde de quelques millisecondes sur la date des fichiers."""
+        soon = time.time() + 5
+        os.utime(self.inbox / "https.pdf", (soon, soon))
+        self.assertIn("https.pdf", self.plan(self.organizer))
+        self.assertNotIn("https.pdf", self.plan({**self.organizer, "min_age_minutes": 1}))
 
     def test_remember(self):
         plan = self.plan(self.organizer)

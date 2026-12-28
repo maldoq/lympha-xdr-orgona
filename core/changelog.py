@@ -26,6 +26,15 @@ class Release:
 
 # De la plus récente à la plus ancienne.
 RELEASES = (
+    Release("0.18.1", "28/12/2026", (
+        ("Sécurité", (
+            (CHANGED, "Une menace déjà réglée par Defender est annoncée comme telle : Lympha dit qu'il n'y a plus rien à supprimer."),
+            (CHANGED, "Le bouton « C'est normal » devient « Classer l'alerte » pour les alertes de Defender et de Sysmon."),
+        )),
+        ("Rangement", (
+            (FIXED, "Avec un délai réglé à 0, un fichier créé à l'instant n'est plus ignoré."),
+        )),
+    )),
     Release("0.18.0", "28/12/2026", (
         ("Lancements", (
             (NEW, "Onglet Sécurité › Lancements : chaque programme lancé, avec sa commande et celui qui l'a lancé, grâce à Sysmon."),

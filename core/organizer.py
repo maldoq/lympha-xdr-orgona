@@ -175,7 +175,7 @@ def plan_organize(
                 continue
             if getattr(st, "st_file_attributes", 0) & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM):
                 continue
-            if now - st.st_mtime < min_age:  # probablement encore en cours de téléchargement/écriture
+            if min_age > 0 and now - st.st_mtime < min_age:  # probablement encore en cours de téléchargement/écriture
                 continue
             action = _plan_file(rules, source["name"], entry.path, st, log)
             if action:
